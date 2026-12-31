@@ -39,9 +39,13 @@ sealed interface SourceRef {
 /** Opaque: only the client that produced it understands [id]. */
 data class FolderRef(val id: String)
 
-data class LibraryFolder(val ref: FolderRef, val name: String, val size: Long?)
+data class LibraryFolder(val ref: FolderRef, val name: String, val size: Long?) {
+    override fun toString() = "LibraryFolder"
+}
 
-data class LibraryFile(val ref: SourceRef, val name: String, val size: Long?, val selectable: Boolean = true)
+data class LibraryFile(val ref: SourceRef, val name: String, val size: Long?, val selectable: Boolean = true) {
+    override fun toString() = "LibraryFile"
+}
 
 /** [truncated] means the account holds more than was listed. */
 data class LibraryPage(val folders: List<LibraryFolder>, val files: List<LibraryFile>, val truncated: Boolean = false)

@@ -78,6 +78,9 @@ data class UiState(
     val background: Boolean = false,
     val backgroundRefused: BackgroundRefusal? = null,
     val notice: Notice? = null,
+    /** The job whose receipt is being asked for, and the last one that was asked. */
+    val checking: String? = null,
+    val checked: String? = null,
 )
 
 /**
@@ -103,6 +106,7 @@ class MainViewModel(private val app: AppGraph, private val saved: SavedStateHand
                     it.copy(
                         mode = graph.mode, liveDisabled = graph.engine.liveDisabled, connected = emptySet(),
                         library = null, draft = null, notice = null, jobs = emptyList(), active = null,
+                        checking = null, checked = null,
                     )
                 }
                 coroutineScope {
@@ -202,8 +206,10 @@ class MainViewModel(private val app: AppGraph, private val saved: SavedStateHand
     fun checkReceipt(jobId: String, seen: NetworkSnapshot) {
         val graph = app.current.value ?: return
         if (!stillSeen(jobId, seen)) return
+        _state.update { it.copy(checking = jobId, checked = null, notice = null) }
         viewModelScope.launch {
             val result = withContext(Dispatchers.IO) { graph.engine.checkReceipt(jobId, consent(jobId, seen)) }
+            _state.update { it.copy(checking = null, checked = jobId.takeIf { result == StartResult.Started }) }
             notice(jobId, result)
         }
     }
@@ -223,7 +229,7 @@ class MainViewModel(private val app: AppGraph, private val saved: SavedStateHand
         return withContext(Dispatchers.IO) { graph.engine.receiptLink(jobId) }
     }
 
-    fun dismissNotice() = _state.update { it.copy(notice = null) }
+    fun dismissNotice() = _state.update { it.copy(notice = null, checked = null) }
 
     fun setRate(rate: RateChoice) = app.setRate(rate)
 

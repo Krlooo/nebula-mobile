@@ -29,6 +29,8 @@ data class Job(
     val bytesDown: Long,
     val bytesUp: Long,
     val attempt: Int,
+    /** True if a queued job waits for a tap instead of starting on its own. */
+    val held: Boolean = false,
 ) {
     override fun toString() = "Job($state, $reason)"
 }
@@ -180,6 +182,7 @@ class JobStore(context: Context, name: String) : SQLiteOpenHelper(context, name,
             bytesDown = long("bytes_down"),
             bytesUp = long("bytes_up"),
             attempt = long("attempt").toInt(),
+            held = long("held") != AUTO.toLong(),
         )
     }
 }

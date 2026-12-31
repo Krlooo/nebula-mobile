@@ -443,6 +443,25 @@ class TransferEngineTest {
     }
 
     @Test
+    fun theThreadThatReportsWifiDoesNoQueueWork() {
+        val held = mutableListOf<Runnable>()
+        val later = object : CoroutineDispatcher() {
+            override fun dispatch(context: CoroutineContext, block: Runnable) {
+                held += block
+            }
+        }
+        network.value = net(NetworkKind.CELLULAR)
+        val engine = newEngine(dispatcher = later)
+        add(on = engine)
+        network.value = wifi()
+        assertEquals(JobState.QUEUED, job(on = engine).state)
+        assertEquals(0, bindings.get())
+        held.removeAt(0).run()
+        assertEquals(JobState.TRANSFERRING, job(on = engine).state)
+        assertEquals(1, bindings.get())
+    }
+
+    @Test
     fun cancelWhileQueued() {
         add()
         engine.cancel("a")

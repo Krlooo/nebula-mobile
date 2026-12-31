@@ -139,7 +139,12 @@ class TransferEngine(
 
     /** A tap. [consent] is good for this start only. */
     fun start(jobId: String, consent: CostConsent? = null): StartResult = synchronized(lock) {
-        begin(jobId, consent).also { if (it == StartResult.Started) store.hold(false) }
+        begin(jobId, consent).also {
+            if (it == StartResult.Started) {
+                store.hold(false)
+                publish()
+            }
+        }
     }
 
     /** Ends CANCELLED, or UNCERTAIN once the last chunk may have left. */
@@ -155,6 +160,7 @@ class TransferEngine(
     /** The user ends the session: nothing else starts on its own until the next confirmation. */
     fun stop(): Unit = synchronized(lock) {
         store.hold(true)
+        publish()
         current?.stop?.complete(Reason.USER_STOP)
     }
 
@@ -382,13 +388,18 @@ class TransferEngine(
     private fun unmeteredWifi(): Long? =
         environment.network.value.takeIf { canRun.value && it.kind == NetworkKind.UNMETERED_WIFI }?.networkId
 
-    /** Unmetered Wi-Fi arriving (or the app becoming visible on it) lets the queue go on. */
+    /**
+     * Unmetered Wi-Fi arriving (or the app becoming visible on it) lets the queue go on. Callers report on the
+     * main thread, so the database and keystore work of a start moves to [scope].
+     */
     private fun onConditions() = synchronized(lock) {
         val wifi = unmeteredWifi()
         if (wifi != lastWifi) {
             lastWifi = wifi
-            if (wifi != null) queueDue = true
-            startNext()
+            if (wifi != null) {
+                queueDue = true
+                scope.launch { synchronized(lock) { startNext() } }
+            }
         }
     }
 

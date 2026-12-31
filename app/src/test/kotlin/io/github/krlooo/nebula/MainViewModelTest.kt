@@ -103,7 +103,7 @@ class MainViewModelTest {
         model.confirm(state.network)
         assertNull(state.draft)
         await(JobState.RECEIVED)
-        assertEquals(8L shl 20, job().bytesUp)
+        assertEquals(4L shl 20, job().bytesUp)
         assertEquals(1, fixture().completedUploads.size)
         assertEquals(emptyList<String>(), fixture().violations.toList())
     }

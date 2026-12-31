@@ -10,18 +10,8 @@ import kotlinx.coroutines.launch
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
+import io.github.krlooo.nebula.ui.NebulaTheme
+import io.github.krlooo.nebula.ui.NebulaUi
 
 class MainActivity : ComponentActivity() {
     // Created here so that the queue is opened, and recovered, with the first screen.
@@ -37,11 +27,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         setContent {
-            MaterialTheme(colorScheme = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) {
-                Surface(Modifier.fillMaxSize()) {
-                    Text(stringResource(R.string.home_title), Modifier.safeDrawingPadding().padding(16.dp))
-                }
-            }
+            NebulaTheme { NebulaUi(model) }
         }
     }
 

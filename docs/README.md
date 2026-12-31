@@ -6,6 +6,7 @@
 | [providers.md](providers.md) | Which provider contracts do we use, and what is unverified? |
 | [network-and-power.md](network-and-power.md) | When does a transfer run, wait or stop? |
 | [security-model.md](security-model.md) | What is protected, and from what? |
+| [design-review.md](design-review.md) | Why do the screens look and behave this way? |
 | [releasing.md](releasing.md) | How is a release made? |
 
 Decisions:

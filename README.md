@@ -3,7 +3,7 @@
 An Android app that sends a file from your AllDebrid or TorBox library to your 1fichier account.
 The file streams through the phone. The app does not save a full copy.
 
-The app interface is in Spanish.
+The app interface is in Spanish. [docs/design-review.md](docs/design-review.md) explains the screens.
 
 ## Current limits
 

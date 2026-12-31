@@ -13,6 +13,7 @@ There is no dependency injection or navigation library: the object graph is writ
 | `transfer` | Byte relay, rate limit, job states and `TransferEngine` |
 | `data` | Job table and credential vault |
 | `session` | Foreground tracking, system signals and the background service |
+| `ui` | Compose theme, screens and state-based navigation |
 
 ## A transfer
 

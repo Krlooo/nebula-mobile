@@ -38,7 +38,13 @@ Screen rotation does not, and a system screen that the app opens has up to 120 s
 The screen stays on while a transfer runs in the foreground.
 
 With background transfers on, a notification with a stop action shows while the session runs.
-Nothing restarts on its own after you stop.
+It covers transfers that you start. Nothing restarts on its own after you stop.
+
+## Waiting jobs
+
+A waiting job starts on its own when unmetered Wi-Fi arrives or another transfer succeeds, while the app
+is open or a background session runs. A job that starts when Wi-Fi arrives gets no background session,
+so it pauses if you leave the app.
 
 A paused or failed job starts again from byte 0, only when you ask, and uses the traffic again.
 

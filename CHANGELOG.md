@@ -13,4 +13,4 @@ Versions follow [Semantic Versioning](https://semver.org/).
 - Provider keys encrypted with a key in the Android Keystore.
 - Optional background transfer with a notification and a stop action. Off by default.
 - Test mode with generated data in debug builds.
-- Spanish interface.
+- Spanish interface: transfers, source, files, review, task and settings screens, with a two-pane layout on wide windows.

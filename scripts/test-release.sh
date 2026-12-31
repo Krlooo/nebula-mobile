@@ -32,7 +32,11 @@ echo "$*" >>"$FAKE_GH/calls"
 case "$1 $2" in
   "release view") [[ -e $FAKE_GH/exists ]] ;;
   "release create") exit 0 ;;
-  "api --paginate") cat "$FAKE_GH/runs.json" ;;
+  "api --paginate")
+    # Only the push runs of ci.yml on main for one commit are answered.
+    [[ $3 =~ ^repos/o/r/actions/workflows/ci\.yml/runs\?head_sha=[0-9a-f]{40}\&event=push\&branch=main\&per_page=100$ ]] || exit 98
+    cat "$FAKE_GH/runs.json"
+    ;;
   api\ *) cat "$FAKE_GH/tag-sha" ;;
   *) exit 99 ;;
 esac
@@ -59,40 +63,63 @@ rejects() { # name expected-message command...
 }
 
 # --- release-verify.sh ---
-run() { # id conclusion [slug] [sha] [name]
-  jq -n --argjson id "$1" --arg c "$2" --arg slug "${3:-github-actions}" --arg sha "${4:-$main_sha}" \
-    --arg name "${5:-ci}" \
-    '{id: $id, name: $name, head_sha: $sha, app: {slug: $slug}, conclusion: (if $c == "" then null else $c end)}'
+run() { # id conclusion [event] [branch] [sha] [path]; an empty conclusion means still running
+  jq -n --argjson id "$1" --arg c "$2" --arg event "${3:-push}" --arg branch "${4:-main}" --arg sha "${5:-$main_sha}" \
+    --arg path "${6:-.github/workflows/ci.yml}" \
+    '{id: $id, event: $event, head_branch: $branch, head_sha: $sha, path: $path,
+      status: (if $c == "" then "in_progress" else "completed" end),
+      conclusion: (if $c == "" then null else $c end)}'
 }
-checks() { jq -s '{check_runs: .}' >"$FAKE_GH/runs.json"; }
+runs() { jq -s '{total_count: length, workflow_runs: .}' >"$FAKE_GH/runs.json"; }
 verify() { GITHUB_SHA=${SHA:-$main_sha} GITHUB_REPOSITORY=o/r "$repo/scripts/release-verify.sh" "$@"; }
 
-run 1 success | checks
-succeeds "verify: good tag" verify v1.2.3
+run 1 success | runs
+succeeds "verify: push run succeeded" verify v1.2.3
 succeeds "verify: dry run" verify --format-only
 rejects "verify: tag != VERSION" "tag does not match" verify v1.2.4
-: | checks
-rejects "verify: ci absent" "latest ci check for this commit: absent" verify v1.2.3
-run 1 failure | checks
-rejects "verify: ci failure" "latest ci check for this commit: failure" verify v1.2.3
-{ run 1 success; run 2 failure; } | checks
-rejects "verify: older success, later failure" "latest ci check for this commit: failure" verify v1.2.3
-{ run 1 success; run 2 ""; } | checks
-rejects "verify: later run unfinished" "unfinished" verify v1.2.3
-run 1 success other-app | checks
-rejects "verify: check from another app" "absent" verify v1.2.3
-run 1 success github-actions 0000000000000000000000000000000000000000 | checks
-rejects "verify: check for another commit" "absent" verify v1.2.3
-run 1 success github-actions "$main_sha" lint | checks
-rejects "verify: check with another name" "absent" verify v1.2.3
+refuses_run() { # name state
+  rejects "verify: $1" "latest CI push run on main for this commit: $2" verify v1.2.3
+}
+: | runs
+refuses_run "no runs" absent
+run 1 success pull_request | runs
+refuses_run "only a pull_request success" absent
+run 1 success push side | runs
+refuses_run "push run of another branch" absent
+run 1 success push main 0000000000000000000000000000000000000000 | runs
+refuses_run "run of another commit" absent
+run 1 success push main "$main_sha" .github/workflows/other.yml | runs
+refuses_run "run of another workflow" absent
+run 1 failure | runs
+refuses_run "push run failed" failure
+{ run 1 success; run 2 failure; } | runs
+refuses_run "older success, newer failure" failure
+{ run 2 failure; run 1 success; } | runs
+refuses_run "newest by id, not by order" failure
+{ run 1 success; run 2 ""; } | runs
+refuses_run "newer run unfinished" unfinished
+run 1 success | jq '.status = "queued"' | runs
+refuses_run "run not completed" unfinished
+{ run 1 failure; run 2 success pull_request; } | runs
+refuses_run "pull_request success after push failure" failure
+# gh --paginate prints one object per page.
+printf '{"total_count":0,"workflow_runs":[]}\n%.0s' 1 2 >"$FAKE_GH/runs.json"
+rejects "verify: empty pages" "latest CI push run on main for this commit: absent" verify v1.2.3
+: >"$FAKE_GH/runs.json"
+rejects "verify: empty answer" "latest CI push run on main for this commit: absent" verify v1.2.3
+for answer in '{"message":"Not Found"}' 'not json' '{"workflow_runs":[{}'; do
+  echo "$answer" >"$FAKE_GH/runs.json"
+  succeeds "verify: malformed answer $answer" bash -c '! "$@"' _ env GITHUB_SHA="$main_sha" GITHUB_REPOSITORY=o/r \
+    "$repo/scripts/release-verify.sh" v1.2.3
+done
 
 git -C "$repo" checkout -q -b side
 git -C "$repo" -c commit.gpgsign=false commit -qm side --allow-empty
 side_sha=$(git -C "$repo" rev-parse HEAD)
-run 1 success github-actions "$side_sha" | checks
+run 1 success push main "$side_sha" | runs
 SHA=$side_sha rejects "verify: commit not on main" "commit is not on main" verify v1.2.3
 git -C "$repo" checkout -q main
-run 1 success | checks
+run 1 success | runs
 
 changelog=$(cat "$repo/CHANGELOG.md")
 sed -i 's/^## \[1\.2\.3\].*/## [1.2.3] - Unreleased/' "$repo/CHANGELOG.md"

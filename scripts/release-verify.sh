@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # usage: release-verify.sh --format-only    VERSION and CHANGELOG section (dry run)
-#        release-verify.sh vX.Y.Z           also tag, release date, main ancestry and CI result
+#        release-verify.sh vX.Y.Z           also tag, release date, main ancestry and CI push run
 # The second form needs GITHUB_SHA, GITHUB_REPOSITORY, GH_TOKEN and a full clone.
 set -euo pipefail
 
@@ -26,11 +26,14 @@ cd "$ROOT"
 [[ $(git rev-parse HEAD) == "$GITHUB_SHA" ]] || die "checkout is not the tagged commit"
 git merge-base --is-ancestor "$GITHUB_SHA" origin/main || die "commit is not on main"
 
-runs=$(gh api --paginate "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?check_name=ci&filter=all&per_page=100")
+# The check run named ci can come from a pull_request run, which tests a merge ref and may use a changed
+# workflow. Only the CI workflow run of the push to main counts.
+runs=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&event=push&branch=main&per_page=100")
 # Only the newest run counts: an older success does not excuse a later failure.
 latest=$(jq -rs --arg sha "$GITHUB_SHA" '
-  [.[].check_runs[] | select(.app.slug == "github-actions" and .name == "ci" and .head_sha == $sha)]
-  | max_by(.id) | if . == null then "absent" else .conclusion // "unfinished" end
+  [.[].workflow_runs[]
+    | select(.head_sha == $sha and .event == "push" and .head_branch == "main" and .path == ".github/workflows/ci.yml")]
+  | max_by(.id) | if . == null then "absent" elif .status != "completed" then "unfinished" else .conclusion // "unfinished" end
 ' <<<"$runs")
-[[ $latest == success ]] || die "latest ci check for this commit: $latest"
+[[ $latest == success ]] || die "latest CI push run on main for this commit: $latest"
 echo "release $version verified"

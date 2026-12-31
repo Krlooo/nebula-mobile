@@ -34,7 +34,7 @@ Create the keystore on a trusted machine, keep an offline backup, and never comm
 ## Make a release
 
 1. In a pull request, set `VERSION` and give the `CHANGELOG.md` section its date: `## [X.Y.Z] - YYYY-MM-DD`.
-2. Merge it. Wait for `ci` to pass on `main`.
+2. Merge it. Wait for the CI run of that push to pass on `main`.
 3. Tag that commit `vX.Y.Z` and push the tag.
 4. Approve the `release` environment.
 
@@ -42,7 +42,7 @@ Create the keystore on a trusted machine, keep an offline backup, and never comm
 
 | Job | Work |
 | --- | --- |
-| `verify` | Tag equals `VERSION`, changelog section has a date, commit is on `main`, the latest `ci` check of that commit succeeded |
+| `verify` | Tag equals `VERSION`, changelog section has a date, commit is on `main`, the latest CI run of the push to `main` for that commit succeeded (pull request runs do not count) |
 | `build` | Builds and checks the unsigned APK. No secrets |
 | `sign` | Checks the APK digest, aligns and signs, checks certificate, package, version and that it is not debuggable |
 | `publish` | Checks the digest and the tag again, then creates the release. Fails if it exists |

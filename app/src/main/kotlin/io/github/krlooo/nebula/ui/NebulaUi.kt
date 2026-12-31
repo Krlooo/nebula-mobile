@@ -6,6 +6,9 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.width
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -116,6 +119,15 @@ fun NebulaUi(model: MainViewModel) {
         TaskPane(state, job, actions, state.background, modifier, back)
     }
 
+    if (state.keyError) {
+        AlertDialog(
+            onDismissRequest = model::dismissKeyError,
+            title = { Text(stringResource(R.string.key_error_title)) },
+            text = { Text(stringResource(R.string.key_error_body)) },
+            confirmButton = { TextButton(model::dismissKeyError) { Text(stringResource(R.string.ok)) } },
+        )
+    }
+
     Frame(state.mode == Mode.TEST) {
         BoxWithConstraints {
             val selected = top.takeIf { it.startsWith(TASK) }?.removePrefix(TASK)
@@ -159,6 +171,8 @@ fun NebulaUi(model: MainViewModel) {
                                 if (model.state.value.draft != null) push(REVIEW)
                             },
                             onReload = model::reload,
+                            onUseData = model::useData,
+                            wifiPanel = wifiPanel,
                             onChangeKey = {
                                 model.disconnect(library.provider)
                                 stack = listOf(HOME, SOURCE, KEY + library.provider.name)

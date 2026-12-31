@@ -72,13 +72,14 @@ class TransferEngineTest {
     private val rate = MutableStateFlow(RateChoice.UNLIMITED)
     private val canRun = MutableStateFlow(true)
     private var onPolicyRead: () -> Unit = {}
+    private var dns: okhttp3.Dns? = null
     private val bindings = AtomicInteger()
     private val environment = object : Environment {
         override val network: StateFlow<NetworkSnapshot> get() = this@TransferEngineTest.network.also { onPolicyRead() }
         override val device: StateFlow<DeviceSnapshot> get() = this@TransferEngineTest.device
         override fun binding(networkId: Long): NetworkBinding? {
             bindings.incrementAndGet()
-            return NetworkBinding(recording, fixture.binding.dns).takeIf { networkId == this@TransferEngineTest.network.value.networkId }
+            return NetworkBinding(recording, dns ?: fixture.binding.dns).takeIf { networkId == this@TransferEngineTest.network.value.networkId }
         }
     }
 
@@ -733,6 +734,209 @@ class TransferEngineTest {
     fun aRateLimitedSourceIsNotRetried() {
         failed(Fault.RATE_LIMITED, Reason.RATE_LIMITED)
         assertEquals(1, fixture.requests.size)
+    }
+
+    private fun stoppedDuringCheck(reason: Reason, change: () -> Unit) {
+        uncertain(Fault.MISSING_RECEIPT, Reason.RECEIPT_MISSING)
+        fixture.fault = null
+        val gate = hold("/end.pl")
+        val asking = thread { check() }
+        gate.reached()
+        change()
+        asking.join(5_000)
+        assertFalse("still asking", asking.isAlive)
+        assertState(JobState.UNCERTAIN, reason)
+    }
+
+    @Test
+    fun aNetworkChangeStopsAReceiptCheck() = stoppedDuringCheck(Reason.NETWORK_CHANGED) { network.value = net(NetworkKind.CELLULAR) }
+
+    @Test
+    fun leavingStopsAReceiptCheck() = stoppedDuringCheck(Reason.FOREGROUND_LEFT) { canRun.value = false }
+
+    @Test
+    fun heatStopsAReceiptCheck() = stoppedDuringCheck(Reason.THERMAL) { device.value = device.value.copy(thermalStatus = 3) }
+
+    @Test
+    fun aReceiptCheckNeedsTheAppToBeAllowedToRun() {
+        uncertain(Fault.MISSING_RECEIPT, Reason.RECEIPT_MISSING)
+        val before = fixture.requests.size
+        canRun.value = false
+        assertEquals(StartResult.Blocked(Reason.FOREGROUND_LEFT), check())
+        assertEquals(before, fixture.requests.size)
+    }
+
+    @Test
+    fun aKeystoreFailureAtTheTargetFailsBeforeAnyUpload() {
+        add()
+        var broken = true
+        val sealing = Vault(app.getSharedPreferences("test-vault", 0)) {
+            if (broken && Thread.currentThread().stackTrace.any { it.methodName == "seal" }) throw java.security.ProviderException()
+            secretKey
+        }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default).also { scopes += it }
+        val engine = TransferEngine(store, sealing, environment, fixture.policy, rate, canRun, scope, fixture.trust)
+        assertEquals(StartResult.Started, engine.start("a"))
+        assertState(JobState.FAILED, Reason.INTERNAL, on = engine)
+        broken = false
+        assertEquals(0, requests("/upload.cgi"))
+    }
+
+    /** Holds the first DNS lookup, which nothing can interrupt. */
+    private fun holdDns(): Gate {
+        val gate = Gate().also { gates += it }
+        dns = okhttp3.Dns {
+            if (gate.entered.count > 0) {
+                gate.entered.countDown()
+                gate.release.await(20, TimeUnit.SECONDS)
+            }
+            fixture.binding.dns.lookup(it)
+        }
+        return gate
+    }
+
+    @Test
+    fun aStopShowsAtOnceWhileADnsLookupBlocks() {
+        val gate = holdDns()
+        add()
+        engine.start("a")
+        gate.reached()
+        assertFalse(engine.active.value!!.stopping)
+        engine.stop()
+        assertTrue(engine.active.value!!.stopping)
+        gate.release.countDown()
+        assertState(JobState.PAUSED, Reason.USER_STOP)
+    }
+
+    @Test
+    fun aStopIsRecordedBeforeTheQueueIsWritten() {
+        val gate = holdDns()
+        add("a")
+        add("b")
+        engine.start("a")
+        gate.reached()
+        var heldFirst: Boolean? = null
+        CoroutineScope(Dispatchers.Unconfined).also { scopes += it }.launch {
+            engine.active.collect { if (it?.stopping == true && heldFirst == null) heldFirst = store.find("b")!!.held }
+        }
+        engine.stop()
+        assertEquals(false, heldFirst)
+        assertTrue(store.find("b")!!.held)
+        gate.release.countDown()
+        assertState(JobState.PAUSED, Reason.USER_STOP)
+    }
+
+    private fun wait(id: String) = assertEquals(id, engine.enqueue(id, file(), wait = true))
+
+    @Test
+    fun aJobAskedToWaitOnClearWifiStartsAtOnce() {
+        engine
+        wait("a")
+        await(JobState.RECEIVED)
+    }
+
+    @Test
+    fun aJobAskedToWaitOnCellularStaysQueued() {
+        network.value = net(NetworkKind.CELLULAR)
+        wait("a")
+        assertEquals(JobState.QUEUED, job().state)
+        assertEquals(0, fixture.requests.size)
+    }
+
+    @Test
+    fun aWaitingJobStartsWhenTheBatteryOrHeatRecovers() {
+        val ok = device.value
+        for ((id, bad) in listOf("a" to ok.copy(batteryPercent = 14), "b" to ok.copy(thermalStatus = 3))) {
+            device.value = bad
+            wait(id)
+            assertEquals(JobState.QUEUED, job(id).state)
+            device.value = ok
+            await(JobState.RECEIVED, id)
+        }
+    }
+
+    @Test
+    fun theNextJobFollowsAFailedRunAndTheFailedOneStays() {
+        add("a")
+        add("b")
+        val gate = hold("/v4/link/unlock")
+        fixture.fault = Fault.TRUNCATED_SOURCE
+        engine.start("a")
+        gate.reached()
+        fixture.fault = Fault.TRUNCATED_SOURCE
+        gate.release.countDown()
+        assertState(JobState.FAILED, Reason.TRUNCATED, "a")
+        // b got its turn, and with the same fault failed once too.
+        assertState(JobState.FAILED, Reason.TRUNCATED, "b")
+        assertEquals(1, job("a").attempt)
+        assertEquals(1, job("b").attempt)
+    }
+
+    @Test
+    fun aRateLimitDoesNotSendTheNextJobToTheSameProvider() {
+        add("a")
+        add("b")
+        fixture.fault = Fault.RATE_LIMITED
+        engine.start("a")
+        assertState(JobState.FAILED, Reason.RATE_LIMITED, "a")
+        // Takes the engine lock, so the end of the run is over.
+        engine.cancel("none")
+        assertState(JobState.QUEUED, null, "b")
+        assertEquals(1, fixture.requests.size)
+    }
+
+    /** Fifty runs disturbed at random moments, the same ones every time. */
+    @Test
+    fun aFullyArrivedUploadIsNeverSentTwiceOrForgotten() {
+        val random = java.util.Random(7)
+        val most = AtomicInteger()
+        CoroutineScope(Dispatchers.Unconfined).also { scopes += it }.launch {
+            engine.jobs.collect { list ->
+                most.accumulateAndGet(list.count { it.state == JobState.TRANSFERRING || it.state == JobState.AWAITING_RECEIPT }, ::maxOf)
+            }
+        }
+        val ok = device.value
+        val faults = listOf(null, null, null, Fault.MISSING_RECEIPT, Fault.DROP_AFTER_UPLOAD, Fault.DROP_MID_UPLOAD)
+        val disturbances = listOf<(String) -> Unit>(
+            {},
+            { engine.cancel(it) },
+            { engine.stop() },
+            { network.value = net(NetworkKind.CELLULAR) },
+            { network.value = NetworkSnapshot.NONE },
+            { device.value = ok.copy(batteryPercent = 14) },
+            { canRun.value = false },
+            { engine.start(it) },
+        )
+        fun idle() = runBlocking { withTimeout(15_000) { engine.active.first { it == null } } }
+        repeat(50) { round ->
+            val id = "r$round"
+            fixture.fault = faults[random.nextInt(faults.size)]
+            add(id)
+            engine.start(id)
+            Thread.sleep(random.nextInt(40).toLong())
+            disturbances[random.nextInt(disturbances.size)](id)
+            idle()
+            engine.stop()
+            idle()
+            canRun.value = true
+            device.value = ok
+            network.value = wifi()
+            idle()
+        }
+        assertEquals(1, most.get())
+        val sent = fixture.completedUploads.toList()
+        assertEquals("sent twice", sent.distinct(), sent)
+        var arrived = 0
+        for (job in engine.jobs.value) {
+            val target = store.target(job.id)?.let { vault.open("target:${job.id}", it) }?.substringAfter('\n')
+            if (target in sent) {
+                arrived++
+                assertTrue("$job", job.state == JobState.RECEIVED || job.state == JobState.UNCERTAIN)
+                assertEquals(1, job.attempt)
+            }
+        }
+        assertEquals(sent.size, arrived)
+        assertTrue("$arrived arrived", arrived > 5)
     }
 
     @Test

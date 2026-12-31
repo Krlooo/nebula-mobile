@@ -93,7 +93,8 @@ private fun Jobs(heading: Int, state: UiState, selected: String?, onOpen: (Strin
     Section(stringResource(heading))
     for (job in jobs) {
         val moving = state.active?.takeIf { it.jobId == job.id }
-        val detail = stringResource(job.title(state.network.kind)) + " · " +
+        val title = if (moving?.stopping == true) R.string.state_stopping else job.title(state.network.kind)
+        val detail = stringResource(title) + " · " +
             if (moving == null) bytes(job.size) else stringResource(R.string.task_of, bytes(moving.bytesUp), bytes(job.size))
         Entry(job.name, detail, job.id == selected) { onOpen(job.id) }
     }

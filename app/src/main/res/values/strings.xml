@@ -65,6 +65,16 @@
     <string name="files_retry">Volver a cargar</string>
     <string name="files_change_key">Quitar la clave y escribirla de nuevo</string>
 
+    <string name="files_cost_cellular">Ver la lista usa datos móviles</string>
+    <string name="files_cost_roaming">Ver la lista usa datos en itinerancia</string>
+    <string name="files_cost_metered">Ver la lista usa datos de esta Wi-Fi de uso medido</string>
+    <string name="files_cost_body">No se pide nada a %1$s hasta que lo confirmes. El permiso vale para esta red mientras sigas en la lista, y no sirve para enviar.</string>
+    <string name="files_use_data">Usar datos para ver la lista</string>
+
+    <string name="ok">Entendido</string>
+    <string name="key_error_title">No se pudo guardar la clave</string>
+    <string name="key_error_body">El almacén seguro de Android ha fallado y no se ha guardado nada. Vuelve a intentarlo o reinicia el móvil.</string>
+
     <string name="size_unknown">Tamaño desconocido</string>
     <string name="route_description">De %1$s a 1fichier</string>
 
@@ -104,8 +114,8 @@
     <string name="cost_cellular_body">Este envío consumirá unos %1$s de tu tarifa. Si tienes que repetirlo, gastará más.</string>
     <string name="cost_roaming_body">Este envío consumirá unos %1$s en itinerancia, que puede costar mucho más. Si tienes que repetirlo, gastará más.</string>
     <string name="cost_metered_body">Este envío consumirá unos %1$s de los datos de esta Wi-Fi. Si tienes que repetirlo, gastará más.</string>
-    <string name="use_data_once">Usar datos solo esta vez</string>
-    <string name="use_wifi_once">Usar esta Wi-Fi solo esta vez</string>
+    <string name="use_data_once">Usar datos solo esta vez (%1$s)</string>
+    <string name="use_wifi_once">Usar esta Wi-Fi solo esta vez (%1$s)</string>
 
     <string name="background_title">Continuar en segundo plano</string>
     <string name="background_body">Para envíos que empiezas tú. Android muestra un aviso con el botón Detener y necesita tu permiso para notificaciones.</string>
@@ -121,6 +131,7 @@
     <string name="state_sending_cellular">Enviando con datos móviles</string>
     <string name="state_sending_roaming">Enviando en itinerancia</string>
     <string name="state_sending">Enviando</string>
+    <string name="state_stopping">Deteniendo</string>
     <string name="state_awaiting">Esperando el recibo</string>
     <string name="state_uncertain">Falta el recibo de 1fichier</string>
     <string name="state_paused">En pausa</string>
@@ -129,7 +140,7 @@
     <string name="state_received">1fichier tiene el archivo</string>
 
     <string name="task_held">No empezará solo. Pulsa Empezar ahora cuando quieras.</string>
-    <string name="task_auto">Empezará solo cuando llegue una Wi-Fi sin límite de datos o termine otro envío, con la app abierta. Si empieza solo, se detendrá al salir de la app.</string>
+    <string name="task_auto">Empezará solo, con la app abierta y Wi-Fi sin límite de datos: al llegar esa Wi-Fi, al recuperarse la batería o la temperatura, o cuando otro envío llegue a 1fichier o falle, salvo que el servicio pida esperar. Si empieza solo, se detendrá al salir de la app.</string>
     <string name="task_other_active">Hay otro envío en marcha.</string>
     <string name="task_start">Empezar ahora</string>
     <string name="task_restart">Empezar de nuevo</string>

@@ -20,6 +20,7 @@ import io.github.krlooo.nebula.transfer.Environment
 import io.github.krlooo.nebula.transfer.TransferEngine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -59,11 +60,12 @@ class Graph internal constructor(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var follow: kotlinx.coroutines.Job? = null
 
-    val vault = Vault(context.getSharedPreferences(if (testMode == null) "vault" else "test-vault", 0), vaultKey)
+    val vault = Vault(context.getSharedPreferences(if (testMode == null) "vault" else "test-vault", 0), key = vaultKey)
     val engine: TransferEngine
 
     init {
-        testMode?.keys?.forEach { (provider, key) -> vault.put(provider.name, key) }
+        // A keystore failure leaves the test accounts unconnected rather than ending the app.
+        testMode?.keys?.forEach { (provider, key) -> runCatching { vault.put(provider.name, key) } }
         val store = JobStore(context, if (testMode == null) "jobs.db" else "test-jobs.db")
         engine = TransferEngine(store, vault, environment, policy, rate, gate, scope, testMode?.trust)
     }
@@ -126,23 +128,28 @@ class AppGraph(private val context: Context, private val vaultKey: () -> SecretK
     suspend fun enterTestMode(): Unit = switching.withLock {
         val factory = testModeFactory ?: return
         if (_current.value?.mode == Mode.TEST) return
-        _current.value?.close()
-        show(
-            withContext(Dispatchers.IO) {
-                val test = factory()
-                val loopback = object : Environment by environment {
-                    override fun binding(networkId: Long) = test.binding.takeIf { environment.network.value.networkId == networkId }
-                }
-                Graph(Mode.TEST, context, loopback, test.policy, rate, session.canRun, vaultKey, test)
-            },
-        )
+        // Once the gate of one mode closes, the next one has to open.
+        withContext(NonCancellable) {
+            _current.value?.close()
+            show(
+                withContext(Dispatchers.IO) {
+                    val test = factory()
+                    val loopback = object : Environment by environment {
+                        override fun binding(networkId: Long) = test.binding.takeIf { environment.network.value.networkId == networkId }
+                    }
+                    Graph(Mode.TEST, context, loopback, test.policy, rate, session.canRun, vaultKey, test)
+                },
+            )
+        }
     }
 
     suspend fun leaveTestMode(): Unit = switching.withLock {
         val test = _current.value?.takeIf { it.mode == Mode.TEST } ?: return
-        test.close()
-        show(live())
-        test.dispose()
+        withContext(NonCancellable) {
+            test.close()
+            show(live())
+            test.dispose()
+        }
     }
 
     private suspend fun live(): Graph = live ?: withContext(Dispatchers.IO) {

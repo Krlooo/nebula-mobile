@@ -2,9 +2,12 @@ package io.github.krlooo.nebula.data
 
 import android.content.SharedPreferences
 import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import androidx.core.content.edit
+import java.security.GeneralSecurityException
 import java.security.KeyStore
+import java.security.UnrecoverableKeyException
 import java.util.Base64
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -12,13 +15,14 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 private const val KEYSTORE = "AndroidKeyStore"
+private const val ALIAS = "nebula-vault"
 private const val TRANSFORMATION = "AES/GCM/NoPadding"
 private const val IV_BYTES = 12
 private const val TAG_BITS = 128
 
 /** The non-exportable key of this app, created on first use. */
 @Synchronized
-fun androidKeystoreKey(alias: String = "nebula-vault"): SecretKey {
+fun androidKeystoreKey(alias: String = ALIAS): SecretKey {
     val store = KeyStore.getInstance(KEYSTORE).apply { load(null) }
     (store.getKey(alias, null) as? SecretKey)?.let { return it }
     val spec = KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
@@ -33,11 +37,17 @@ fun androidKeystoreKey(alias: String = "nebula-vault"): SecretKey {
     }
 }
 
+private fun deleteKey() = KeyStore.getInstance(KEYSTORE).apply { load(null) }.deleteEntry(ALIAS)
+
 /**
  * AES-256-GCM bound to an entry name, so a ciphertext moved to another entry does not open.
  * Provider credentials are stored under [io.github.krlooo.nebula.net.Provider.name].
  */
-class Vault(private val prefs: SharedPreferences, private val key: () -> SecretKey = { androidKeystoreKey() }) {
+class Vault(
+    private val prefs: SharedPreferences,
+    private val reset: () -> Unit = ::deleteKey,
+    private val key: () -> SecretKey = { androidKeystoreKey() },
+) {
     fun seal(name: String, plain: String): String {
         val cipher = Cipher.getInstance(TRANSFORMATION).apply { init(Cipher.ENCRYPT_MODE, key()) }
         cipher.updateAAD(name.encodeToByteArray())
@@ -56,8 +66,16 @@ class Vault(private val prefs: SharedPreferences, private val key: () -> SecretK
         null
     }
 
+    /** Throws if the keystore fails; nothing is stored then. */
     fun put(name: String, value: String) {
-        val sealed = seal(name, value)
+        val sealed = try {
+            seal(name, value)
+        } catch (e: GeneralSecurityException) {
+            if (e !is UnrecoverableKeyException && e !is KeyPermanentlyInvalidatedException) throw e
+            // The key is lost for good, and with it every old entry: start over, once.
+            reset()
+            seal(name, value)
+        }
         prefs.edit(commit = true) { putString(name, sealed) }
     }
 

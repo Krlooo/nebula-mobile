@@ -20,6 +20,11 @@ actions are text buttons. Only progress moves. Nothing loops and there are no sc
 | --- | --- |
 | On a network that can cost money, the filled action is "Esperar a la Wi-Fi" | The easy tap must not spend money |
 | Consent is a separate text button, for that start only | It cannot be given by habit |
+| That button states the amount | With large text the cost notice can be off screen while the button is not |
+| Listing on a metered network waits for its own tap, under a filled "Elegir Wi-Fi" | A list costs data too, and that tap must not allow a transfer |
+| "Deteniendo" replaces the state and the buttons once a stop is recorded | A DNS lookup can delay the end by seconds |
+| Numbers are formatted in Spanish whatever the phone language | All copy is Spanish |
+| Sizes are decimal MB and GB; the rate limit and its choices are MiB/s everywhere | Providers count sizes in decimal units; the rate policy is defined in MiB/s |
 | "No está en 1fichier" asks for confirmation; "send again" is never the filled action of an uncertain job | A second upload may duplicate the file and spends the traffic again |
 | "Detener" pauses, "Cancelar envío" drops; only cancel asks, and only while sending | They are different outcomes |
 | Download and upload are two bars, each from real bytes | Both directions are billed |
@@ -36,7 +41,7 @@ The [ten heuristics of Nielsen Norman Group](https://www.nngroup.com/articles/te
 | Heuristic | What the screens do | Open problem |
 | --- | --- | --- |
 | Visibility of system status | The task title states the real state; bytes and bars for both directions; test banner on every screen | No speed or time left |
-| Match with the real world | Spanish words for networks, states and reasons; no codes | "MiB/s" for the rate limit, while sizes are in MB |
+| Match with the real world | Spanish words and number formats; no codes | "MiB/s" for the rate limit, while sizes are in MB |
 | User control and freedom | Back everywhere, stop and cancel, consent only per start | A stopped transfer cannot resume from where it was |
 | Consistency and standards | Same place for actions, same rows, Material controls | "Volver a los archivos" and the back arrow do the same |
 | Error prevention | One job per review, confirmations for irreversible choices, unknown or too large sizes cannot be sent | A file that changes at the source is only found when the transfer starts |
@@ -47,7 +52,8 @@ The [ten heuristics of Nielsen Norman Group](https://www.nngroup.com/articles/te
 | Help and documentation | Short text next to the control it explains | No help screen |
 
 Also open: with 200 % font on a 360x640 window, the cost notice is below the first screenful while both
-buttons are visible. The button text still says that it uses data.
+buttons are visible. The button states that it uses data and how much.
+A receipt check on a metered network is one tap on "Comprobar recibo", with no notice of its own.
 
 ## References
 
@@ -80,7 +86,8 @@ WCAG 2 ratios, computed by `UiRulesTest`. Text needs 4.5, bars and control outli
 
 - Robolectric tests through the activity in test mode: source to receipt, double tap, metered network,
   missing receipt, activity recreation, and a typed key that is absent from saved state.
-- A direct test of the review with live transfers disabled, and of a text for every reason.
+- Direct tests of the review with live transfers disabled, low battery, unknown size, too large and roaming,
+  of the resume button on a metered network, of the stopping state, and of a text for every reason.
 - Images drawn by `ScreensTest` into `app/build/outputs/screens` and looked at: 412x915 light and dark,
   360x640 with 200 % font, and 1280x800. They use generated data.
 

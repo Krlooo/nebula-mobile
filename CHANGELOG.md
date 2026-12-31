@@ -9,7 +9,7 @@ Versions follow [Semantic Versioning](https://semver.org/).
 
 - Streaming transfer from AllDebrid or TorBox to 1fichier without a full temporary file. Live transfers are disabled in every build.
 - Persistent transfer queue with cancel, stop, and receipt check. An uncertain upload is never retried on its own.
-- Network policy: unmetered Wi-Fi by default, one-time consent for metered networks, and backoff for battery and temperature.
+- Network policy: unmetered Wi-Fi by default, one-time consent for metered networks (separately for listing files), and backoff for battery and temperature.
 - Provider keys encrypted with a key in the Android Keystore.
 - Optional background transfer with a notification and a stop action. Off by default.
 - Test mode with generated data in debug builds.

@@ -52,6 +52,16 @@ class SessionTest {
     }
 
     @Test
+    fun aSecondActivityOutlivesTheStopOfTheFirst() {
+        visible()
+        session.onStart() // the new one starts before the old one stops
+        session.onStop(false)
+        assertTrue(canRun())
+        session.onStop(false)
+        assertFalse(canRun())
+    }
+
+    @Test
     fun aSystemScreenIsAllowedForTwoMinutes() {
         visible()
         session.expectSystemScreen()

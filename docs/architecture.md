@@ -41,6 +41,9 @@ and an `AWAITING_RECEIPT` job becomes `UNCERTAIN`. Recovery makes no network cal
 
 One job runs at a time.
 
+A transfer and a receipt check run under the same watchers: user stop, network, device, rate and whether
+the app may run. A library listing is cancelled by the view model on a network change or when the app may not run.
+
 ## Test mode
 
 Debug builds include a fixture server that runs inside the app on the loopback address.

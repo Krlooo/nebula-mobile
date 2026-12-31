@@ -5,5 +5,7 @@
 **Decision.** `LIVE_TRANSFERS_ENABLED` is `false` in every build type and no build property can change it.
 With live providers, the engine refuses to start before any network call.
 
-**Consequences.** The app can be tried only in the debug test mode.
+The gate covers transfers only. Listing a library with a real key contacts the live provider in every build.
+
+**Consequences.** Sending a file can be tried only in the debug test mode.
 Opening the gate needs a reviewed code change after the unverified points are checked.

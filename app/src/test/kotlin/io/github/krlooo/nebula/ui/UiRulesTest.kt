@@ -7,7 +7,13 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.activity.ComponentActivity
+import io.github.krlooo.nebula.UiState
+import io.github.krlooo.nebula.data.JobState
 import io.github.krlooo.nebula.data.Reason
+import io.github.krlooo.nebula.policy.BlockReason
+import io.github.krlooo.nebula.policy.Decision
+import io.github.krlooo.nebula.policy.NetworkKind
+import io.github.krlooo.nebula.policy.NetworkSnapshot
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -29,6 +35,49 @@ class UiRulesTest {
         for (action in listOf("Confirmar y enviar", "Esperar a la Wi-Fi", "Usar datos solo esta vez")) {
             compose.onAllNodesWithText(action).assertCountEquals(0)
         }
+    }
+
+    private fun shows(state: UiState, vararg texts: String) {
+        compose.setContent { Shot(state, dark = false) }
+        for (text in texts) compose.onNodeWithText(text, substring = true).assertExists()
+        compose.onAllNodesWithText("Confirmar y enviar").assertCountEquals(0)
+    }
+
+    private fun sized(size: Long?) = Sample.review.copy(draft = Sample.draft.copy(file = Sample.draft.file.copy(size = size)))
+
+    @Test
+    fun lowBatteryOnlyQueues() = shows(
+        Sample.review.copy(decision = Decision.Block(BlockReason.BATTERY_LOW)),
+        "Ahora no puede empezar", "Queda poca batería", "Añadir a la cola",
+    )
+
+    @Test
+    fun anUnknownSizeCannotBeSent() = shows(sized(null), "necesita saber el tamaño exacto", "Elegir otro archivo")
+
+    @Test
+    fun aTooLargeFileCannotBeSent() = shows(sized(300_000_000_001), "Archivo demasiado grande", "Elegir otro archivo")
+
+    @Test
+    fun roamingNamesItselfAndTheAmountIsOnTheButton() = shows(
+        Sample.review.copy(network = NetworkSnapshot(NetworkKind.ROAMING, 2), decision = Decision.NeedsConsent(NetworkKind.ROAMING)),
+        "Estás en itinerancia", "Esperar a la Wi-Fi", "Usar datos solo esta vez (17 MB)",
+    )
+
+    @Test
+    fun resumingOnAMeteredNetworkSaysTheAmountOnTheButton() {
+        val (state, job) = Sample.task(JobState.PAUSED, Reason.USER_STOP)
+        val metered = state.copy(decision = Decision.NeedsConsent(NetworkKind.METERED_WIFI))
+        compose.setContent { Shot(metered, dark = false) { TaskPane(metered, job, taskActions, false) } }
+        compose.onNodeWithText("Usar esta Wi-Fi solo esta vez (17 MB)", substring = false, useUnmergedTree = false).assertExists()
+    }
+
+    @Test
+    fun aStopThatHasNotEndedSaysSoAndOffersNothing() {
+        val (state, job) = Sample.task(JobState.TRANSFERRING)
+        val stopping = state.copy(active = state.active!!.copy(stopping = true))
+        compose.setContent { Shot(stopping, dark = false) { TaskPane(stopping, job, taskActions, false) } }
+        compose.onNodeWithText("Deteniendo").assertExists()
+        compose.onAllNodesWithText("Detener").assertCountEquals(0)
     }
 
     @Test

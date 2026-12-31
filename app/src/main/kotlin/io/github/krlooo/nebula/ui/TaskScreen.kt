@@ -66,7 +66,8 @@ internal fun TaskPane(
         back = back,
         backLabel = if (back == null) "" else stringResource(R.string.home_title),
         bottom = {
-            when (job.state) {
+            // A run that is ending has nothing left to ask it.
+            if (progress?.stopping != true) when (job.state) {
                 JobState.QUEUED, JobState.PAUSED, JobState.FAILED -> {
                     if (state.active == null) {
                         val start = if (job.state == JobState.QUEUED) R.string.task_start else R.string.task_restart
@@ -75,7 +76,7 @@ internal fun TaskPane(
                             is Decision.NeedsConsent -> {
                                 Primary(stringResource(R.string.wifi_settings), actions.wifiPanel)
                                 val once = if (decision.kind == NetworkKind.METERED_WIFI) R.string.use_wifi_once else R.string.use_data_once
-                                Quiet(stringResource(once)) { actions.start(seen) }
+                                Quiet(stringResource(once, bytes(total))) { actions.start(seen) }
                             }
                             is Decision.Block ->
                                 if (seen.kind == NetworkKind.NONE || seen.kind == NetworkKind.UNKNOWN) {
@@ -110,7 +111,7 @@ internal fun TaskPane(
         },
     ) {
         Title(
-            stringResource(job.title(seen.kind)),
+            stringResource(if (progress?.stopping == true) R.string.state_stopping else job.title(seen.kind)),
             live = true,
             color = if (job.state == JobState.FAILED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
         )
@@ -119,7 +120,8 @@ internal fun TaskPane(
         Route(source)
 
         if (state.checking == job.id) Body(stringResource(R.string.task_checking), live = true)
-        if (state.checked == job.id && job.state == JobState.UNCERTAIN) {
+        // Only an answer without a receipt is "not yet"; any other end says its own reason below.
+        if (state.checked == job.id && job.state == JobState.UNCERTAIN && job.reason == Reason.RECEIPT_MISSING) {
             Body(stringResource(R.string.task_checked), live = true)
         }
         state.notice?.takeIf { it.jobId == job.id }?.result?.text()?.let { Body(stringResource(it), live = true) }

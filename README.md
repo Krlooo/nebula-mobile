@@ -10,6 +10,7 @@ The app interface is in Spanish. [docs/design-review.md](docs/design-review.md) 
 Read these before you try it.
 
 - **Live transfers are disabled in every build.** The app cannot move your files yet.
+- Browsing is not disabled. With a real AllDebrid or TorBox key, listing your library contacts the live service in every build.
 - There is no release. You can only build it yourself.
 - The debug build has a test mode ("Modo de prueba"). It uses generated data served inside the phone. Nothing leaves the device.
 - Provider behaviour has never been tested against the live services. See [docs/providers.md](docs/providers.md).

@@ -54,7 +54,7 @@ interface Environment {
 }
 
 /** [rateLimit] is in bytes per second; null is no limit. */
-data class Progress(val jobId: String, val bytesDown: Long, val bytesUp: Long, val size: Long, val rateLimit: Long?)
+data class Progress(val jobId: String, val bytesDown: Long, val bytesUp: Long, val size: Long, val rateLimit: Long?, val stopping: Boolean = false)
 
 /** The answer to [TransferEngine.start] and [TransferEngine.checkReceipt]. */
 sealed interface StartResult {
@@ -89,6 +89,9 @@ class TransferEngine(
         val stop = CompletableDeferred<Reason>()
         val limiter = RateLimiter(rate)
 
+        @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+        fun stopped(): Reason? = if (stop.isCompleted) stop.getCompleted() else null
+
         @Volatile var down = 0L
         @Volatile var up = 0L
         @Volatile var published = System.nanoTime()
@@ -103,7 +106,7 @@ class TransferEngine(
 
     // By identity: a second tap makes a new, equal consent; the same object was already used.
     private val spent: MutableSet<CostConsent> = Collections.newSetFromMap(IdentityHashMap())
-    private var lastWifi: Long? = null
+    private var lastClear: Long? = null
     private var queueDue = false
 
     private val _jobs = MutableStateFlow(emptyList<Job>())
@@ -117,22 +120,28 @@ class TransferEngine(
     init {
         store.recover()
         publish()
-        lastWifi = unmeteredWifi()
+        lastClear = clearWifi()
         // Unconfined: seen on the reporting thread, so nothing is conflated away before it is looked at.
         scope.launch(Dispatchers.Unconfined) { environment.network.collect { onConditions() } }
         scope.launch(Dispatchers.Unconfined) { canRun.collect { onConditions() } }
+        scope.launch(Dispatchers.Unconfined) { environment.device.collect { onConditions() } }
     }
 
     /**
      * Idempotent on [draftId], which is also the job id. Null if it cannot be sent: live transfers disabled,
-     * not selectable, or a size that is unknown or too large.
+     * not selectable, or a size that is unknown or too large. [wait] asks the queue to start it on its own as
+     * soon as it may; otherwise it takes a [start].
      */
-    fun enqueue(draftId: String, file: LibraryFile): String? = synchronized(lock) {
+    fun enqueue(draftId: String, file: LibraryFile, wait: Boolean = false): String? = synchronized(lock) {
         val size = file.size
         if (liveDisabled || !file.selectable || size == null || TrafficEstimate.of(size) !is TrafficEstimate.Known) return null
         if (store.insert(draftId, file.ref, file.name, size)) {
             store.hold(false)
             publish()
+        }
+        if (wait) {
+            queueDue = true
+            startNext()
         }
         draftId
     }
@@ -151,7 +160,7 @@ class TransferEngine(
     fun cancel(jobId: String): Unit = synchronized(lock) {
         val run = current?.takeIf { it.jobId == jobId }
         if (run != null) {
-            run.stop.complete(Reason.USER_CANCEL)
+            halt(run, Reason.USER_CANCEL)
         } else if (store.cancelIdle(jobId)) {
             publish()
         }
@@ -159,42 +168,58 @@ class TransferEngine(
 
     /** The user ends the session: nothing else starts on its own until the next confirmation. */
     fun stop(): Unit = synchronized(lock) {
+        // Recorded first: the database can be slow, and the run must not go on meanwhile.
+        current?.let { halt(it, Reason.USER_STOP) }
         store.hold(true)
         publish()
-        current?.stop?.complete(Reason.USER_STOP)
     }
 
-    /** Asks 1fichier once what it received. Uploads nothing. [StartResult.Started] means it was asked. */
+    /**
+     * Asks 1fichier once what it received. Uploads nothing. [StartResult.Started] means it was asked;
+     * the policy stops the question as it stops a transfer.
+     */
     suspend fun checkReceipt(jobId: String, consent: CostConsent? = null): StartResult {
-        val size: Long
+        val run: Run
         val target: UploadTarget
         val client: OneFichierClient
         synchronized(lock) {
             if (liveDisabled) return StartResult.LiveDisabled
             val job = store.find(jobId)?.takeIf { it.state == JobState.UNCERTAIN } ?: return StartResult.NotStartable
             if (jobId in checking) return StartResult.AlreadyActive
+            if (!canRun.value) return StartResult.Blocked(Reason.FOREGROUND_LEFT)
             val permit = permit(jobId, consent) { return it }
             val key = vault.get(Provider.ONEFICHIER.name) ?: return StartResult.Blocked(Reason.CREDENTIAL_REJECTED)
             // Without the upload id there is only manual reconciliation.
             val stored = store.target(jobId)?.let { vault.open("target:$jobId", it) } ?: return StartResult.NotStartable
-            size = job.size
             target = UploadTarget(stored.substringBefore('\n'), stored.substringAfter('\n'))
             client = OneFichierClient(factory(permit.binding), key)
+            run = Run(jobId, job.size, permit.network, permit.consent, permit.rate)
             permit.consent?.let(spent::add)
             checking += jobId
         }
+        var receipt: Receipt? = null
+        var failure: Reason? = null
         try {
-            val receipt = client.receipt(target, size)
-            synchronized(lock) { received(jobId, JobState.UNCERTAIN, receipt) }
+            guarded(run) { receipt = client.receipt(target, run.size) }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: TransferException) {
-            synchronized(lock) { store.move(jobId, JobState.UNCERTAIN, JobState.UNCERTAIN, reasonOf(e)) }
+            failure = reasonOf(e)
+        } catch (_: Exception) {
+            failure = Reason.INTERNAL
         } finally {
             synchronized(lock) {
                 checking -= jobId
+                val answer = receipt
+                if (answer != null) {
+                    received(jobId, JobState.UNCERTAIN, answer)
+                } else {
+                    (run.stopped() ?: failure)?.let { store.move(jobId, JobState.UNCERTAIN, JobState.UNCERTAIN, it) }
+                }
                 publish()
             }
         }
-        return StartResult.Started
+        return run.stopped()?.takeIf { receipt == null }?.let(StartResult::Blocked) ?: StartResult.Started
     }
 
     /** Only after the user states that the file is not on 1fichier. The job needs a new start. */
@@ -259,33 +284,14 @@ class TransferEngine(
         var result: RelayResult? = null
         var crash: Reason? = null
         try {
-            coroutineScope {
-                val work = launch(start = CoroutineStart.LAZY) {
-                    val factory = factory(binding)
-                    val source = when (ref) {
-                        is SourceRef.AllDebrid -> AllDebridClient(factory, sourceKey)
-                        is SourceRef.TorBox -> TorBoxClient(factory, sourceKey)
-                    }
-                    val relay = Relay(factory, OneFichierClient(factory, fichierKey))
-                    result = relay.run(source, ref, name, run.size, run.limiter, listener(run))
+            guarded(run) {
+                val factory = factory(binding)
+                val source = when (ref) {
+                    is SourceRef.AllDebrid -> AllDebridClient(factory, sourceKey)
+                    is SourceRef.TorBox -> TorBoxClient(factory, sourceKey)
                 }
-                fun watch(block: suspend () -> Unit) =
-                    launch(Dispatchers.Unconfined, CoroutineStart.UNDISPATCHED) { block() }
-                val watchers = listOf(
-                    watch {
-                        run.stop.await()
-                        work.cancel()
-                    },
-                    watch { environment.network.collect { enforce(run) } },
-                    watch { environment.device.collect { enforce(run) } },
-                    watch { userRate.collect { enforce(run) } },
-                    watch { canRun.collect { enforce(run) } },
-                )
-                // Once more now that the job is claimed, before any request.
-                enforce(run)
-                if (run.stop.isCompleted) work.cancel() else work.start()
-                work.join()
-                watchers.forEach { it.cancel() }
+                val relay = Relay(factory, OneFichierClient(factory, fichierKey))
+                result = relay.run(source, ref, name, run.size, run.limiter, listener(run))
             }
         } catch (e: CancellationException) {
             throw e
@@ -295,6 +301,32 @@ class TransferEngine(
         } finally {
             finish(run, result, crash)
         }
+    }
+
+    /** Does [work] under the watch of every way a run can be stopped, and returns once it has ended. */
+    private suspend fun guarded(run: Run, work: suspend () -> Unit): Unit = coroutineScope {
+        val job = launch(start = CoroutineStart.LAZY) { work() }
+        fun watch(block: suspend () -> Unit) = launch(Dispatchers.Unconfined, CoroutineStart.UNDISPATCHED) { block() }
+        val watchers = listOf(
+            watch {
+                run.stop.await()
+                job.cancel()
+            },
+            watch { environment.network.collect { enforce(run) } },
+            watch { environment.device.collect { enforce(run) } },
+            watch { userRate.collect { enforce(run) } },
+            watch { canRun.collect { enforce(run) } },
+        )
+        // Once more before any request.
+        enforce(run)
+        if (run.stop.isCompleted) job.cancel() else job.start()
+        job.join()
+        watchers.forEach { it.cancel() }
+    }
+
+    /** Records why [run] must end, and shows at once that it is ending. */
+    private fun halt(run: Run, reason: Reason) {
+        if (run.stop.complete(reason)) _active.update { it?.takeIf { p -> p.jobId == run.jobId }?.copy(stopping = true) ?: it }
     }
 
     /** Applies the policy to a run: a new rate, or the reason to stop it. */
@@ -316,7 +348,7 @@ class TransferEngine(
                 is Decision.NeedsConsent -> Reason.NETWORK_CHANGED
             }
         }
-        if (cause != null) synchronized(lock) { run.stop.complete(cause) }
+        if (cause != null) synchronized(lock) { halt(run, cause) }
     }
 
     private fun listener(run: Run) = object : RelayListener {
@@ -339,7 +371,7 @@ class TransferEngine(
             val now = System.nanoTime()
             if (now - run.published < PROGRESS_NANOS) return
             run.published = now
-            _active.value = Progress(run.jobId, down, up, run.size, run.limiter.bytesPerSecond)
+            _active.value = Progress(run.jobId, down, up, run.size, run.limiter.bytesPerSecond, run.stop.isCompleted)
         }
     }
 
@@ -351,8 +383,7 @@ class TransferEngine(
 
     /** The only place a run's end is written, from what is persisted. */
     private fun finish(run: Run, result: RelayResult?, crash: Reason?): Unit = synchronized(lock) {
-        @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-        val cause = if (run.stop.isCompleted) run.stop.getCompleted() else null
+        val cause = run.stopped()
         val id = run.jobId
         try {
             when (store.find(id)?.state) {
@@ -366,6 +397,8 @@ class TransferEngine(
                         else -> JobState.FAILED
                     }
                     store.move(id, JobState.TRANSFERRING, state, reason, down = run.down, up = run.up)
+                    // A failure is this job's own and the next one gets its turn, except a rate limit: it is the provider's.
+                    if (state == JobState.FAILED && reason != Reason.RATE_LIMITED) queueDue = true
                 }
                 JobState.AWAITING_RECEIPT -> if (result is RelayResult.Received) {
                     received(id, JobState.AWAITING_RECEIPT, result.receipt)
@@ -385,18 +418,23 @@ class TransferEngine(
         startNext()
     }
 
-    private fun unmeteredWifi(): Long? =
-        environment.network.value.takeIf { canRun.value && it.kind == NetworkKind.UNMETERED_WIFI }?.networkId
+    /** The id of the network on which a job may start on its own, or null while none may. */
+    private fun clearWifi(): Long? {
+        val network = environment.network.value
+        if (!canRun.value || network.kind != NetworkKind.UNMETERED_WIFI) return null
+        val decision = TransferPolicy.evaluate(network, environment.device.value, userRate.value, "", null)
+        return network.networkId.takeIf { decision is Decision.Allow }
+    }
 
     /**
-     * Unmetered Wi-Fi arriving (or the app becoming visible on it) lets the queue go on. Callers report on the
-     * main thread, so the database and keystore work of a start moves to [scope].
+     * Unmetered Wi-Fi arriving, the app becoming visible on it, or battery and heat recovering lets the queue
+     * go on. Callers report on the main thread, so the database and keystore work of a start moves to [scope].
      */
     private fun onConditions() = synchronized(lock) {
-        val wifi = unmeteredWifi()
-        if (wifi != lastWifi) {
-            lastWifi = wifi
-            if (wifi != null) {
+        val clear = clearWifi()
+        if (clear != lastClear) {
+            lastClear = clear
+            if (clear != null) {
                 queueDue = true
                 scope.launch { synchronized(lock) { startNext() } }
             }

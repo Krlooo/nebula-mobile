@@ -1,5 +1,6 @@
 package io.github.krlooo.nebula.ui
 
+import android.net.NetworkCapabilities
 import android.os.Bundle
 import android.os.Looper
 import androidx.compose.ui.semantics.SemanticsActions
@@ -74,6 +75,13 @@ class UiFlowTest {
         await(BANNER)
         tap("Elegir archivo")
         tap("AllDebrid")
+        if (Device.connectivity.getNetworkCapabilities(Device.connectivity.activeNetwork)!!
+                .hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)
+        ) {
+            await("Ver la lista usa datos móviles")
+            assertEquals(0, count("Archivo generado 1.bin"))
+            tap("Usar datos para ver la lista")
+        }
         tap("Archivo generado 1.bin")
         await("Revisa el envío")
     }
@@ -112,9 +120,9 @@ class UiFlowTest {
         chooseFile()
         await("Estás usando datos móviles")
         compose.onNodeWithText("Esperar a la Wi-Fi").assertIsDisplayed()
-        compose.onNodeWithText("Usar datos solo esta vez").assertIsDisplayed()
+        compose.onNodeWithText(ONCE).assertIsDisplayed()
         compose.onAllNodesWithText("Confirmar y enviar").assertCountEquals(0)
-        tap("Usar datos solo esta vez")
+        tap(ONCE)
         await("1fichier tiene el archivo")
     }
 
@@ -170,6 +178,7 @@ class UiFlowTest {
     }
 
     private companion object {
+        const val ONCE = "Usar datos solo esta vez (8,4 MB)"
         const val BANNER = "MODO DE PRUEBA · datos generados, nada sale del teléfono"
     }
 }

@@ -1,5 +1,6 @@
 package io.github.krlooo.nebula
 
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.provider.Settings
@@ -27,6 +28,7 @@ import io.github.krlooo.nebula.provider.LibraryPage
 import io.github.krlooo.nebula.session.BackgroundRefusal
 import io.github.krlooo.nebula.transfer.Progress
 import io.github.krlooo.nebula.transfer.StartResult
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -34,6 +36,10 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
@@ -49,6 +55,8 @@ data class LibraryState(
     val loading: Boolean = false,
     val page: LibraryPage? = null,
     val error: Reason? = null,
+    /** Set instead of a request: listing on this network costs money and waits for a tap. */
+    val askData: NetworkSnapshot? = null,
 )
 
 /** A chosen file under review. [id] becomes the job id. */
@@ -81,20 +89,25 @@ data class UiState(
     /** The job whose receipt is being asked for, and the last one that was asked. */
     val checking: String? = null,
     val checked: String? = null,
+    /** The last key could not be stored. */
+    val keyError: Boolean = false,
 )
 
 /**
  * Actions are called on the main thread and do their blocking work elsewhere.
  *
- * Browsing follows the network rule in its own way: it only ever happens on a user's tap, each request is small
- * and capped, so metered networks are allowed without a separate consent; with no network or an unknown one it
- * is refused. Nothing browses on its own.
+ * Browsing follows the network rule too. It only happens on a user's tap, on a metered network only after a tap
+ * that names it, and a request ends if the network changes or the app may no longer run. Nothing browses on
+ * its own.
  */
 class MainViewModel(private val app: AppGraph, private val saved: SavedStateHandle) : ViewModel() {
     private val _state = MutableStateFlow(UiState(testModeAvailable = app.testModeAvailable))
     val state: StateFlow<UiState> = _state.asStateFlow()
 
     private var browsing: kotlinx.coroutines.Job? = null
+
+    /** The metered network the user agreed to list on, for this visit to the library only. Never for a transfer. */
+    private var listingOn: NetworkSnapshot? = null
 
     init {
         viewModelScope.launch {
@@ -136,7 +149,8 @@ class MainViewModel(private val app: AppGraph, private val saved: SavedStateHand
         val value = graph.testMode?.keys?.get(provider) ?: key.trim()
         if (value.isEmpty()) return
         viewModelScope.launch {
-            withContext(Dispatchers.IO) { graph.vault.put(provider.name, value) }
+            val stored = withContext(Dispatchers.IO) { runCatching { graph.vault.put(provider.name, value) }.isSuccess }
+            if (!stored) _state.update { it.copy(keyError = true) }
             refreshConnected(graph)
         }
     }
@@ -151,7 +165,18 @@ class MainViewModel(private val app: AppGraph, private val saved: SavedStateHand
         }
     }
 
-    fun openLibrary(provider: Provider) = browse(provider, emptyList())
+    fun openLibrary(provider: Provider) {
+        listingOn = null
+        browse(provider, emptyList())
+    }
+
+    /** Lists on the metered network the screen named. If it changed since, this asks again. */
+    fun useData(seen: NetworkSnapshot) {
+        listingOn = seen
+        reload()
+    }
+
+    fun dismissKeyError() = _state.update { it.copy(keyError = false) }
 
     fun openFolder(folder: LibraryFolder) {
         val library = _state.value.library ?: return
@@ -194,7 +219,7 @@ class MainViewModel(private val app: AppGraph, private val saved: SavedStateHand
     fun waitForWifi() {
         val graph = app.current.value ?: return
         val draft = _state.value.draft ?: return
-        if (!graph.engine.liveDisabled) enqueue(graph, draft) {}
+        if (!graph.engine.liveDisabled) enqueue(graph, draft, wait = true) {}
     }
 
     /** Starts or resumes a queued, paused or failed job. */
@@ -244,7 +269,15 @@ class MainViewModel(private val app: AppGraph, private val saved: SavedStateHand
 
     fun openWifiPanel(activity: Context) {
         expectSystemScreen()
-        activity.startActivity(Intent(Settings.Panel.ACTION_WIFI))
+        for (action in listOf(Settings.Panel.ACTION_WIFI, Settings.ACTION_WIFI_SETTINGS)) {
+            try {
+                return activity.startActivity(Intent(action))
+            } catch (_: ActivityNotFoundException) {
+                // Try the next one.
+            }
+        }
+        // Nothing covers the app, so nothing is expected.
+        app.session.onResume()
     }
 
     fun enterTestMode() {
@@ -265,11 +298,11 @@ class MainViewModel(private val app: AppGraph, private val saved: SavedStateHand
         _state.update { it.copy(draft = draft, notice = null) }
     }
 
-    private fun enqueue(graph: Graph, draft: Draft, then: suspend (String) -> Unit) {
+    private fun enqueue(graph: Graph, draft: Draft, wait: Boolean = false, then: suspend (String) -> Unit) {
         // Taken before any suspension: a second tap finds no draft.
         setDraft(null)
         viewModelScope.launch {
-            val id = withContext(Dispatchers.IO) { graph.engine.enqueue(draft.id, draft.file) }
+            val id = withContext(Dispatchers.IO) { graph.engine.enqueue(draft.id, draft.file, wait) }
             if (id == null) setDraft(draft) else then(id)
         }
     }
@@ -310,8 +343,9 @@ class MainViewModel(private val app: AppGraph, private val saved: SavedStateHand
             val reason = if (network.kind == NetworkKind.UNKNOWN) Reason.UNKNOWN_NETWORK else Reason.NO_NETWORK
             return show(at.copy(error = reason))
         }
+        if (network.kind != NetworkKind.UNMETERED_WIFI && network != listingOn) return show(at.copy(askData = network))
         show(at.copy(loading = true))
-        browsing = viewModelScope.launch {
+        val request = flow {
             val result = try {
                 withContext(Dispatchers.IO) {
                     val key = graph.vault.get(provider.name)
@@ -323,9 +357,23 @@ class MainViewModel(private val app: AppGraph, private val saved: SavedStateHand
                 }
             } catch (e: TransferException) {
                 at.copy(error = Reason.valueOf(e.failure.name))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                at.copy(error = Reason.INTERNAL)
             }
-            show(result)
+            emit(result)
         }
+        val stopped = combine(graph.environment.network, app.session.canRun) { now, canRun ->
+            when {
+                !canRun -> Reason.FOREGROUND_LEFT
+                now.kind == NetworkKind.NONE -> Reason.NO_NETWORK
+                now != network -> Reason.NETWORK_CHANGED
+                else -> null
+            }
+        }.filterNotNull().map { at.copy(error = it) }
+        // Whichever comes first; the other is cancelled, and with it the HTTP call.
+        browsing = viewModelScope.launch { show(merge(request, stopped).first()) }
     }
 
     companion object {

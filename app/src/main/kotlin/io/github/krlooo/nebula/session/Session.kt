@@ -38,6 +38,8 @@ class Session(
     },
 ) {
     private val scope = MainScope()
+    /** Activities between start and stop: a new one can start before the old one stops. */
+    private var started = 0
     private var visible = false
     private var serviceUp = false
 
@@ -52,6 +54,7 @@ class Session(
     val refusal: StateFlow<BackgroundRefusal?> = _refusal.asStateFlow()
 
     fun onStart() {
+        started++
         visible = true
         endExpectation()
         update()
@@ -64,8 +67,10 @@ class Session(
     }
 
     fun onStop(changingConfigurations: Boolean) {
+        started--
+        // A rotation is not a leave: its replacement starts right after.
         if (changingConfigurations) return
-        visible = false
+        visible = started > 0
         update()
     }
 
@@ -83,6 +88,11 @@ class Session(
     fun setBackground(on: Boolean) {
         val allowed = on && notificationsAllowed()
         store(allowed, BackgroundRefusal.NOTIFICATIONS_DENIED.takeIf { on && !allowed })
+    }
+
+    /** The user can block notifications during a session; without them it may not go on unseen. */
+    fun checkNotifications() {
+        if (_background.value && !notificationsAllowed()) store(false, BackgroundRefusal.NOTIFICATIONS_DENIED)
     }
 
     /** A transfer the user started just now: with the switch on, the service takes it over. */

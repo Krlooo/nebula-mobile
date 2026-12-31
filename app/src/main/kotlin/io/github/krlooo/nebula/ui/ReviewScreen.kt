@@ -61,7 +61,7 @@ internal fun ReviewScreen(state: UiState, draft: Draft, back: () -> Unit, action
                     Primary(stringResource(R.string.review_wait), actions.wait)
                     if (consent != null) {
                         val once = if (consent.kind == NetworkKind.METERED_WIFI) R.string.use_wifi_once else R.string.use_data_once
-                        Quiet(stringResource(once)) { actions.confirm(seen) }
+                        Quiet(stringResource(once, bytes(estimate.total))) { actions.confirm(seen) }
                     } else if (offline) {
                         Quiet(stringResource(R.string.wifi_settings), onClick = actions.wifiPanel)
                     }

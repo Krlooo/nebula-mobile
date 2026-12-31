@@ -74,6 +74,12 @@ internal object Sample {
         ),
     )
 
+    val askData = LibraryState(Provider.ALLDEBRID, askData = NetworkSnapshot(NetworkKind.CELLULAR, 2))
+    val pausedMetered
+        get() = task(JobState.PAUSED, Reason.NETWORK_CHANGED, 3L shl 20).let { (state, job) ->
+            state.copy(network = metered.network, decision = metered.decision) to job
+        }
+
     fun task(state: JobState, reason: Reason? = null, sent: Long = 0): Pair<UiState, Job> {
         val job = job("1", state, reason, sent)
         val moving = state == JobState.TRANSFERRING
@@ -83,7 +89,7 @@ internal object Sample {
 
 private val background = Background(on = false, refused = null, set = {}, expectSystemScreen = {})
 private val reviewActions = ReviewActions({}, {}, {}, {}, {}, {})
-private val taskActions = TaskActions({}, {}, {}, {}, {}, {}, { null }, {}, {})
+internal val taskActions = TaskActions({}, {}, {}, {}, {}, {}, { null }, {}, {})
 
 @Composable
 internal fun Shot(state: UiState, dark: Boolean, screen: @Composable () -> Unit = { Review(state) }) {
@@ -100,6 +106,9 @@ private fun Task(sample: Pair<UiState, Job>, back: (() -> Unit)? = {}) =
 @Composable
 private fun Home(state: UiState, modifier: Modifier = Modifier, selected: String? = null) =
     HomePane(state, modifier, selected, selected == null, {}, {}, {}, {})
+
+@Composable
+private fun Files(library: LibraryState) = FilesScreen(library, {}, {}, {}, {}, {}, {}, {})
 
 private class Picture(val name: String, val state: UiState, val screen: @Composable () -> Unit)
 
@@ -150,7 +159,8 @@ class ScreensTest {
             Picture("home", Sample.home) { Home(Sample.home) },
             Picture("source", Sample.empty) { SourceScreen(setOf(Provider.ALLDEBRID), {}, {}, {}) },
             Picture("key", Sample.live) { KeyScreen(Provider.ALLDEBRID, false, {}, {}) },
-            Picture("files", Sample.empty) { FilesScreen(Sample.library, {}, {}, {}, {}, {}) },
+            Picture("files", Sample.empty) { FilesScreen(Sample.library, {}, {}, {}, {}, {}, {}, {}) },
+            Picture("files-cellular", Sample.empty) { Files(Sample.askData) },
             review("review", Sample.review),
             review("review-cellular", Sample.metered),
             review("review-live", Sample.live),
@@ -158,6 +168,7 @@ class ScreensTest {
             task("task-uncertain", Sample.task(JobState.UNCERTAIN, Reason.RECEIPT_MISSING)),
             task("task-failed", Sample.task(JobState.FAILED, Reason.TRUNCATED, 3L shl 20)),
             task("task-received", Sample.task(JobState.RECEIVED)),
+            task("task-paused-cellular", Sample.pausedMetered),
             Picture("settings", Sample.empty) {
                 SettingsScreen(Sample.empty, {}, {}, background, {}, {})
             },
@@ -172,8 +183,10 @@ class ScreensTest {
         listOf(
             review("review", Sample.review),
             review("review-cellular", Sample.metered),
+            Picture("files-cellular", Sample.empty) { Files(Sample.askData) },
             task("task-sending", Sample.task(JobState.TRANSFERRING)),
             task("task-uncertain", Sample.task(JobState.UNCERTAIN, Reason.RECEIPT_MISSING)),
+            task("task-paused-cellular", Sample.pausedMetered),
         ),
     )
 

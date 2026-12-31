@@ -4,11 +4,15 @@ import android.app.Notification
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
 import io.github.krlooo.nebula.MainActivity
 import io.github.krlooo.nebula.Mode
 import io.github.krlooo.nebula.NebulaApp
@@ -42,6 +46,10 @@ private fun Progress.percent() = (bytesUp * 100 / size).toInt()
 class TransferService : Service() {
     private var scope: CoroutineScope? = null
     private var posted: Int? = null
+    private var lastStart = 0
+    private val blocking = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) = graph.session.checkNotifications()
+    }
 
     private val graph get() = (application as NebulaApp).graph
     private val wakeLock by lazy {
@@ -53,6 +61,7 @@ class TransferService : Service() {
     override fun onBind(intent: Intent?) = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        lastStart = startId
         when (intent?.action) {
             ACTION_RUN -> run()
             ACTION_STOP -> stopTransfers()
@@ -94,13 +103,17 @@ class TransferService : Service() {
     @OptIn(ExperimentalCoroutinesApi::class)
     private fun watch() {
         val scope = MainScope().also { scope = it }
+        val blocks = IntentFilter(NotificationManager.ACTION_APP_BLOCK_STATE_CHANGED)
+            .apply { addAction(NotificationManager.ACTION_NOTIFICATION_CHANNEL_BLOCK_STATE_CHANGED) }
+        ContextCompat.registerReceiver(this, blocking, blocks, ContextCompat.RECEIVER_NOT_EXPORTED)
         val active = graph.current.filterNotNull().flatMapLatest { it.engine.active }
         scope.launch {
             active.collect { if (it != null) wakeLock.acquire(WAKE_MILLIS) else releaseWakeLock() }
         }
         scope.launch {
             active.map { it?.percent() }.filterNotNull().distinctUntilChanged().conflate().collect {
-                if (it != posted) {
+                graph.session.checkNotifications()
+                if (graph.session.background.value && it != posted) {
                     posted = it
                     getSystemService(NotificationManager::class.java).notify(NOTIFICATION, notification(it))
                     delay(NOTIFY_MILLIS)
@@ -128,10 +141,12 @@ class TransferService : Service() {
         release()
         graph.session.serviceStopped()
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
-        stopSelf()
+        // Not stopSelf(): a newer start that is still on its way must find the service alive.
+        stopSelfResult(lastStart)
     }
 
     private fun release() {
+        if (scope != null) unregisterReceiver(blocking)
         scope?.cancel()
         scope = null
         releaseWakeLock()

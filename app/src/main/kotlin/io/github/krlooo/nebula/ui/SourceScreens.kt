@@ -35,6 +35,8 @@ import io.github.krlooo.nebula.LibraryState
 import io.github.krlooo.nebula.R
 import io.github.krlooo.nebula.data.Reason
 import io.github.krlooo.nebula.net.Provider
+import io.github.krlooo.nebula.policy.NetworkKind
+import io.github.krlooo.nebula.policy.NetworkSnapshot
 import io.github.krlooo.nebula.provider.LibraryFile
 import io.github.krlooo.nebula.provider.LibraryFolder
 
@@ -141,6 +143,8 @@ internal fun FilesScreen(
     onFile: (LibraryFile) -> Unit,
     onReload: () -> Unit,
     onChangeKey: () -> Unit,
+    onUseData: (NetworkSnapshot) -> Unit,
+    wifiPanel: () -> Unit,
 ) {
     var query by rememberSaveable(library.path.lastOrNull()?.ref?.id) { mutableStateOf("") }
     val page = library.page
@@ -153,6 +157,10 @@ internal fun FilesScreen(
             ?: stringResource(if (library.path.isEmpty()) R.string.source_title else library.provider.label()),
         scroll = false,
         bottom = {
+            library.askData?.let { seen ->
+                Primary(stringResource(R.string.wifi_settings), wifiPanel)
+                Quiet(stringResource(R.string.files_use_data)) { onUseData(seen) }
+            }
             if (library.error != null || empty) Primary(stringResource(R.string.files_retry), onReload)
             if (library.error == Reason.CREDENTIAL_REJECTED) Quiet(stringResource(R.string.files_change_key), onClick = onChangeKey)
         },
@@ -162,6 +170,18 @@ internal fun FilesScreen(
                 Title(library.path.lastOrNull()?.name ?: stringResource(R.string.files_title, stringResource(library.provider.label())))
             }
             when {
+                library.askData != null -> item {
+                    Notice(
+                        stringResource(
+                            when (library.askData.kind) {
+                                NetworkKind.ROAMING -> R.string.files_cost_roaming
+                                NetworkKind.METERED_WIFI -> R.string.files_cost_metered
+                                else -> R.string.files_cost_cellular
+                            },
+                        ),
+                        stringResource(R.string.files_cost_body, stringResource(library.provider.label())),
+                    )
+                }
                 library.loading -> item {
                     CircularProgressIndicator(Modifier.padding(vertical = 16.dp))
                     Body(stringResource(R.string.files_loading))

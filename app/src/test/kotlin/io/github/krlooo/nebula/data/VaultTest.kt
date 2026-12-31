@@ -49,4 +49,28 @@ class VaultTest {
         assertNull(Vault(prefs) { error("keystore unavailable") }.get("a"))
         assertEquals("secret-value", vault.get("a"))
     }
+
+    @Test
+    fun aPermanentlyUnusableKeyIsRecreatedOnce() {
+        vault.put("old", "secret-value")
+        var fresh: javax.crypto.SecretKey? = null
+        var resets = 0
+        val recovering = Vault(prefs, reset = { resets++; fresh = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey() }) {
+            fresh ?: throw java.security.UnrecoverableKeyException()
+        }
+        assertNull(recovering.get("old"))
+        recovering.put("a", "new-value")
+        assertEquals(1, resets)
+        assertEquals("new-value", recovering.get("a"))
+        assertNull("sealed with the lost key", recovering.get("old"))
+    }
+
+    @Test
+    fun anyOtherKeystoreFailureKeepsTheKeyAndStoresNothing() {
+        var resets = 0
+        val broken = Vault(prefs, reset = { resets++ }) { throw java.security.ProviderException() }
+        org.junit.Assert.assertThrows(java.security.ProviderException::class.java) { broken.put("a", "secret-value") }
+        assertEquals(0, resets)
+        assertTrue(prefs.all.isEmpty())
+    }
 }

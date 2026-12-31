@@ -1,0 +1,24 @@
+name: Feature request
+description: Propose a change.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: "**Never paste API keys, tokens, download or upload links, or file names.** This page is public."
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What you cannot do today.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+    validations:
+      required: true
+  - type: textarea
+    id: impact
+    attributes:
+      label: Effect on data use, battery, credentials or permissions

@@ -1,0 +1,39 @@
+name: Bug report
+description: Something does not work as described.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Never paste API keys, tokens, download or upload links, or file names.** This page is public.
+        Report security problems [privately](https://github.com/Krlooo/nebula-mobile/security/advisories/new).
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: Include what you expected instead. No keys, links or file names.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+    validations:
+      required: true
+  - type: input
+    id: build
+    attributes:
+      label: App version or commit
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device or emulator and Android version
+  - type: checkboxes
+    id: clean
+    attributes:
+      label: Before you send
+      options:
+        - label: This report contains no keys, links or file names, also not in screenshots.
+          required: true

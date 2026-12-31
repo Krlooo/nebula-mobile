@@ -17,7 +17,9 @@ name="nebula-mobile-$version.apk"
 [[ $(cat "$dir/SHA256SUMS") == "$2  $name" ]] || die "SHA256SUMS differs from the signing job"
 (cd "$dir" && sha256sum -c --quiet SHA256SUMS) || die "APK does not match SHA256SUMS"
 [[ $(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha) == "$GITHUB_SHA" ]] || die "tag moved"
-! gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || die "release $tag already exists"
+# The list includes drafts; a failed lookup is not the same as "no release".
+tags=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name') || die "cannot list releases"
+! grep -qxF -- "$tag" <<<"$tags" || die "release $tag already exists"
 
 notes=$(mktemp)
 trap 'rm -f "$notes"' EXIT

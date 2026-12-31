@@ -41,18 +41,30 @@ lint_repo() {
   fi
 
   [[ -d app/src/main ]] || die "app/src/main is missing"
-  if grep -rnE 'android\.util\.Log|(^|[^[:alnum:]_])println[[:space:]]*\(|printStackTrace|System\.(out|err)' app/src/main; then
+  if grep -rnE 'android\.util\.(Log|\*)|(^|[^[:alnum:]_])println[[:space:]]*\(|printStackTrace|System\.(out|err)' app/src/main; then
     echo "app/src/main must not log or print" >&2
     failed=1
   fi
 
-  if hits=$(grep -rnE 'uses:' .github/workflows |
+  local action_dirs=(.github/workflows)
+  [[ ! -d .github/actions ]] || action_dirs+=(.github/actions)
+  if hits=$(grep -rnE 'uses:' "${action_dirs[@]}" |
     grep -vE 'uses:[[:space:]]+(\./[^[:space:]]+|[^@[:space:]]+@[0-9a-f]{40})([[:space:]]+#.*)?$'); then
     printf 'actions not pinned to a commit SHA:\n%s\n' "$hits" >&2
     failed=1
   fi
   if grep -rn 'pull_request_target' .github/workflows; then
     echo "pull_request_target is not allowed" >&2
+    failed=1
+  fi
+
+  # The one required check must wait for every other job. Only the inline list form of needs is accepted.
+  local jobs needs
+  jobs=$(awk '/^[^ #]/ { inside = /^jobs:/; next }
+    inside && /^  [^ #]/ { sub(/:.*/, ""); sub(/^  /, ""); if ($0 != "ci") print }' .github/workflows/ci.yml | sort)
+  needs=$(sed -n '/^  ci:/,$ s/^    needs: \[\(.*\)\]$/\1/p' .github/workflows/ci.yml | tr -d ' ' | tr ',' '\n' | sort)
+  if [[ -z $needs || $needs != "$jobs" ]]; then
+    printf 'needs of the ci job must list every other job:\n%s\n' "$jobs" >&2
     failed=1
   fi
 

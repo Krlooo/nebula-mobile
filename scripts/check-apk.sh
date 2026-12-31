@@ -13,14 +13,18 @@ trap 'rm -rf "$tmp"' EXIT
 
 "$tools/aapt2" dump xmltree --file AndroidManifest.xml "$apk" >"$tmp/manifest"
 
-# One line per fact: "permission <name>", "exported <element>", "debuggable".
+# One line per fact: "permission <name>", "exported <element>", "debuggable", "testOnly".
+# A flag is off only as a literal false: a resource reference counts as on.
 awk '
   $1 == "E:" { element = $2 }
   $1 == "A:" && element ~ /^uses-permission/ && $2 ~ /:name\(/ {
     split($0, q, "\""); print "permission " q[2]
   }
-  $1 == "A:" && $2 ~ /:exported\(/ && $2 ~ /=(true|.*0xffffffff)/ { print "exported " element }
-  $1 == "A:" && $2 ~ /:debuggable\(/ && $2 ~ /=(true|.*0xffffffff)/ { print "debuggable" }
+  $1 == "A:" && $2 ~ /:(exported|debuggable|testOnly)\(/ && $2 !~ /=(false|\(type 0x12\)0x0)$/ {
+    if ($2 ~ /:exported\(/) print "exported " element
+    else if ($2 ~ /:debuggable\(/) print "debuggable"
+    else print "testOnly"
+  }
 ' "$tmp/manifest" >"$tmp/facts"
 
 printf '%s\n' \
@@ -39,6 +43,7 @@ diff "$tmp/expected" "$tmp/actual" >&2 || die "permissions differ (< expected, >
   die "exactly one component, an activity, must be exported"
 }
 ! grep -qx debuggable "$tmp/facts" || die "APK is debuggable"
+! grep -qx testOnly "$tmp/facts" || die "APK is test-only"
 
 "$tools/dexdump" "$apk" >"$tmp/dex"
 grep 'Class descriptor' "$tmp/dex" >"$tmp/classes" || die "no classes found in the APK"

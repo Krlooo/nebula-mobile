@@ -16,7 +16,8 @@ unsigned=$1 digest=$2 out=$3
 for name in RELEASE_KEYSTORE_BASE64 RELEASE_KEYSTORE_PASSWORD RELEASE_KEY_PASSWORD RELEASE_KEY_ALIAS RELEASE_CERT_SHA256; do
   [[ -n ${!name:-} ]] || die "$name is not set"
 done
-export RELEASE_KEYSTORE_PASSWORD RELEASE_KEY_PASSWORD
+# No child process inherits the secrets; only apksigner sign gets the passwords.
+export -n RELEASE_KEYSTORE_BASE64 RELEASE_KEYSTORE_PASSWORD RELEASE_KEY_PASSWORD
 expected=$(tr -d ': \n' <<<"$RELEASE_CERT_SHA256" | tr 'A-F' 'a-f')
 [[ $expected =~ ^[0-9a-f]{64}$ ]] || die "RELEASE_CERT_SHA256 is not a SHA-256 fingerprint"
 
@@ -31,7 +32,8 @@ printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 -d >"$tmp/key.p12" || die "keyst
 unset RELEASE_KEYSTORE_BASE64
 
 "$tools/zipalign" -P 16 -f 4 "$unsigned" "$tmp/aligned.apk"
-"$tools/apksigner" sign --ks "$tmp/key.p12" --ks-type PKCS12 --ks-key-alias "$RELEASE_KEY_ALIAS" \
+RELEASE_KEYSTORE_PASSWORD=$RELEASE_KEYSTORE_PASSWORD RELEASE_KEY_PASSWORD=$RELEASE_KEY_PASSWORD \
+  "$tools/apksigner" sign --ks "$tmp/key.p12" --ks-type PKCS12 --ks-key-alias "$RELEASE_KEY_ALIAS" \
   --ks-pass env:RELEASE_KEYSTORE_PASSWORD --key-pass env:RELEASE_KEY_PASSWORD \
   --alignment-preserved true --v4-signing-enabled false \
   --out "$tmp/signed.apk" "$tmp/aligned.apk"
@@ -45,6 +47,7 @@ badging=$("$tools/aapt2" dump badging "$tmp/signed.apk")
 wanted="package: name='$APP_ID' versionCode='$(version_code "$version")' versionName='$version'"
 [[ $(head -n1 <<<"$badging") == "$wanted"* ]] || die "APK package or version differs; wanted $wanted"
 ! grep -q '^application-debuggable' <<<"$badging" || die "APK is debuggable"
+! grep -q '^testOnly=' <<<"$badging" || die "APK is test-only"
 
 mkdir -p "$out"
 name="nebula-mobile-$version.apk"

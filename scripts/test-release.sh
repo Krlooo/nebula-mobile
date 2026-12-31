@@ -30,9 +30,13 @@ cat >"$tmp/bin/gh" <<'FAKE'
 #!/usr/bin/env bash
 echo "$*" >>"$FAKE_GH/calls"
 case "$1 $2" in
-  "release view") [[ -e $FAKE_GH/exists ]] ;;
   "release create") exit 0 ;;
   "api --paginate")
+    if [[ $3 == 'repos/o/r/releases?per_page=100' && $4 == --jq ]]; then
+      [[ ! -e $FAKE_GH/lookup-error ]] || exit 1
+      jq -r "$5" "$FAKE_GH/releases.json"
+      exit
+    fi
     # Only the push runs of ci.yml on main for one commit are answered.
     [[ $3 =~ ^repos/o/r/actions/workflows/ci\.yml/runs\?head_sha=[0-9a-f]{40}\&event=push\&branch=main\&per_page=100$ ]] || exit 98
     cat "$FAKE_GH/runs.json"
@@ -134,11 +138,23 @@ echo 1.2 >"$repo/VERSION"
 rejects "verify: malformed VERSION" "VERSION must be" verify v1.2
 echo 1.2.3 >"$repo/VERSION"
 
+# --- lib.sh version rule, same as app/build.gradle.kts ---
+version_of() { # VERSION content
+  printf '%s\n' "$1" >"$repo/VERSION"
+  # shellcheck disable=SC2016
+  bash -c 'source "$1/lib.sh"; read_version' _ "$repo/scripts"
+}
+for v in 0.0.1 2100.0.0 '  1.2.3 '; do succeeds "version: accepts '$v'" version_of "$v"; done
+for v in 0.0.0 2100.0.1 2101.0.0 9999.999.999 '1. 2.3' $'1.2.\n3'; do
+  rejects "version: rejects '$v'" "VERSION" version_of "$v"
+done
+echo 1.2.3 >"$repo/VERSION"
+
 # --- release-sign.sh ---
-apk() { # output package versionName versionCode debuggable
+apk() { # output package versionName versionCode debuggable [testOnly]
   cat >"$tmp/AndroidManifest.xml" <<XML
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="$2">
-  <application android:hasCode="false" android:debuggable="$5"/>
+  <application android:hasCode="false" android:debuggable="$5" android:testOnly="${6:-false}"/>
 </manifest>
 XML
   "$tools/aapt2" link -o "$1" -I "$android_jar" --manifest "$tmp/AndroidManifest.xml" \
@@ -163,6 +179,7 @@ apk "$tmp/version.apk" "$APP_ID" 1.2.4 1002004 false
 apk "$tmp/code.apk" "$APP_ID" 1.2.3 7 false
 apk "$tmp/package.apk" io.example.other 1.2.3 1002003 false
 apk "$tmp/debuggable.apk" "$APP_ID" 1.2.3 1002003 true
+apk "$tmp/test-only.apk" "$APP_ID" 1.2.3 1002003 false true
 
 sign() { # apk keystore certificate [digest]
   rm -rf "$tmp/signed"
@@ -188,8 +205,24 @@ refuses "sign: wrong version name" "package or version differs" sign "$tmp/versi
 refuses "sign: wrong version code" "package or version differs" sign "$tmp/code.apk" "$tmp/good.p12" "$good_cert"
 refuses "sign: wrong package" "package or version differs" sign "$tmp/package.apk" "$tmp/good.p12" "$good_cert"
 refuses "sign: debuggable APK" "APK is debuggable" sign "$tmp/debuggable.apk" "$tmp/good.p12" "$good_cert"
+refuses "sign: test-only APK" "APK is test-only" sign "$tmp/test-only.apk" "$tmp/good.p12" "$good_cert"
 refuses "sign: digest mismatch" "does not match its SHA-256" \
   sign "$tmp/good.apk" "$tmp/good.p12" "$good_cert" "$(printf '0%.0s' {1..64})"
+
+# Only apksigner sign may see the passwords.
+spy=$tmp/sdk/build-tools/36.0.0
+mkdir -p "$spy"
+for tool in zipalign apksigner aapt2; do
+  cat >"$spy/$tool" <<SPY
+#!/usr/bin/env bash
+echo "$tool \${1:-} \$(env | grep -cE '^RELEASE_(KEYSTORE_BASE64|KEYSTORE_PASSWORD|KEY_PASSWORD)=')" >>"$tmp/seen"
+exec "$tools/$tool" "\$@"
+SPY
+  chmod +x "$spy/$tool"
+done
+ANDROID_HOME=$tmp/sdk succeeds "sign: with recording tools" sign "$tmp/good.apk" "$tmp/good.p12" "$good_cert"
+succeeds "sign: apksigner sign gets the passwords" grep -qx 'apksigner sign 2' "$tmp/seen"
+succeeds "sign: no other tool gets secrets" bash -c '! grep -v "^apksigner sign " "$1" | grep -v " 0$"' _ "$tmp/seen"
 
 rm -rf "$tmp/signed"
 for secret in RELEASE_KEYSTORE_BASE64 RELEASE_KEYSTORE_PASSWORD RELEASE_KEY_PASSWORD RELEASE_KEY_ALIAS RELEASE_CERT_SHA256; do
@@ -209,11 +242,22 @@ refuses_publish() { # name message args...
   if grep -q '^release create' "$FAKE_GH/calls"; then fail "$1: created a release"; fi
 }
 echo "$main_sha" >"$FAKE_GH/tag-sha"
+echo '[]' >"$FAKE_GH/releases.json"
 succeeds "publish: good path" publish "$tmp/published" "$digest"
 succeeds "publish: creates the release" grep -q '^release create v1.2.3 ' "$FAKE_GH/calls"
-touch "$FAKE_GH/exists"
+touch "$FAKE_GH/lookup-error"
+refuses_publish "publish: lookup error" "cannot list releases" publish "$tmp/published" "$digest"
+rm "$FAKE_GH/lookup-error"
+echo '{"message":"Bad credentials"}' >"$FAKE_GH/releases.json"
+refuses_publish "publish: malformed release list" "cannot list releases" publish "$tmp/published" "$digest"
+echo '[{"tag_name":"v1.2.3","draft":false}]' >"$FAKE_GH/releases.json"
 refuses_publish "publish: existing release" "already exists" publish "$tmp/published" "$digest"
-rm "$FAKE_GH/exists"
+# Two pages; the draft is on the second.
+printf '[{"tag_name":"v1.2.2","draft":false}]\n[{"tag_name":"v1.2.3","draft":true}]\n' >"$FAKE_GH/releases.json"
+refuses_publish "publish: existing draft" "already exists" publish "$tmp/published" "$digest"
+echo '[{"tag_name":"v1.2.30","draft":false}]' >"$FAKE_GH/releases.json"
+succeeds "publish: a longer tag is not the same release" publish "$tmp/published" "$digest"
+echo '[]' >"$FAKE_GH/releases.json"
 echo "$side_sha" >"$FAKE_GH/tag-sha"
 refuses_publish "publish: moved tag" "tag moved" publish "$tmp/published" "$digest"
 echo "$main_sha" >"$FAKE_GH/tag-sha"
@@ -237,7 +281,8 @@ release_apk() { # output extra-manifest-xml class-files...
     echo "<uses-permission android:name=\"$APP_ID.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION\"/>"
     echo "<application ${APP_ATTRS:-}><activity android:name=\".Main\" android:exported=\"true\"/>$extra</application></manifest>"
   } >"$tmp/AndroidManifest.xml"
-  "$tools/aapt2" link -o "$out" -I "$android_jar" --manifest "$tmp/AndroidManifest.xml" --min-sdk-version 29
+  "$tools/aapt2" link -o "$out" -I "$android_jar" --manifest "$tmp/AndroidManifest.xml" --min-sdk-version 29 \
+    ${RES:+"$RES"}
   rm -rf "$tmp/dex"
   mkdir "$tmp/dex"
   "$tools/d8" --min-api 29 --output "$tmp/dex" "$@"
@@ -255,6 +300,56 @@ rejects "apk: debuggable" "APK is debuggable" "$scripts/check-apk.sh" "$tmp/debu
 rejects "apk: fixture class" "test fixtures" "$scripts/check-apk.sh" "$tmp/fixture.apk"
 rejects "apk: second exported component" "must be exported" "$scripts/check-apk.sh" "$tmp/service.apk"
 rejects "apk: extra permission" "permissions differ" "$scripts/check-apk.sh" "$tmp/permission.apk"
+
+APP_ATTRS='android:testOnly="true"' release_apk "$tmp/test-build.apk" "" "$main_class"
+rejects "apk: test-only" "APK is test-only" "$scripts/check-apk.sh" "$tmp/test-build.apk"
+mkdir -p "$tmp/res/values"
+echo '<resources><bool name="t">true</bool></resources>' >"$tmp/res/values/bools.xml"
+"$tools/aapt2" compile -o "$tmp/res.zip" "$tmp/res/values/bools.xml"
+RES=$tmp/res.zip release_apk "$tmp/ref-service.apk" '<service android:name=".S" android:exported="@bool/t"/>' "$main_class"
+rejects "apk: exported by resource reference" "must be exported" "$scripts/check-apk.sh" "$tmp/ref-service.apk"
+RES=$tmp/res.zip APP_ATTRS='android:debuggable="@bool/t"' release_apk "$tmp/ref-debug.apk" "" "$main_class"
+rejects "apk: debuggable by resource reference" "APK is debuggable" "$scripts/check-apk.sh" "$tmp/ref-debug.apk"
+RES=$tmp/res.zip APP_ATTRS='android:testOnly="@bool/t"' release_apk "$tmp/ref-test.apk" "" "$main_class"
+rejects "apk: test-only by resource reference" "APK is test-only" "$scripts/check-apk.sh" "$tmp/ref-test.apk"
+release_apk "$tmp/private.apk" '<service android:name=".S" android:exported="false"/>' "$main_class"
+succeeds "apk: unexported service" "$scripts/check-apk.sh" "$tmp/private.apk"
+
+# --- check.sh lint-repo, with stub linters ---
+mkdir -p "$tmp/lint-tools" "$repo/app/src/main" "$repo/.github/workflows" "$repo/gradle/wrapper"
+for tool in actionlint shellcheck; do
+  printf '#!/bin/sh\nexit 0\n' >"$tmp/lint-tools/$tool"
+  chmod +x "$tmp/lint-tools/$tool"
+done
+cp "$ROOT/gradle/wrapper/gradle-wrapper.jar" "$repo/gradle/wrapper/"
+ci=$repo/.github/workflows/ci.yml
+cp "$ROOT/.github/workflows/ci.yml" "$ci"
+lint() { LINT_TOOLS_DIR=$tmp/lint-tools "$repo/scripts/check.sh" lint-repo; }
+succeeds "lint: clean repository" lint
+sed -i 's/^    needs: \[lint, /    needs: [/' "$ci"
+rejects "lint: job missing from ci needs" "needs of the ci job" lint
+cp "$ROOT/.github/workflows/ci.yml" "$ci"
+printf '\n  extra:\n    runs-on: ubuntu-24.04\n' >>"$ci"
+rejects "lint: new job not in ci needs" "needs of the ci job" lint
+sed -i '/^    needs: /d' "$ci"
+rejects "lint: ci without needs" "needs of the ci job" lint
+cp "$ROOT/.github/workflows/ci.yml" "$ci"
+echo 'import android.util.*' >"$repo/app/src/main/A.kt"
+rejects "lint: android.util wildcard import" "must not log or print" lint
+rm "$repo/app/src/main/A.kt"
+mkdir -p "$repo/.github/actions/a"
+echo '    - uses: actions/checkout@v7' >"$repo/.github/actions/a/action.yml"
+rejects "lint: unpinned action in .github/actions" "not pinned" lint
+rm -r "$repo/.github/actions"
+
+# The aggregate job's shell, taken from ci.yml.
+gate=$(sed -n '/^  ci:$/,$p' "$ROOT/.github/workflows/ci.yml" | sed -n '/^        run: |$/,$p' | tail -n +2)
+gate() { RESULTS=$1 bash -e -c "$gate"; }
+succeeds "ci gate: all success" gate 'success success'
+for results in '' 'success skipped' 'cancelled' 'failure success'; do
+  # shellcheck disable=SC2016
+  succeeds "ci gate: fails on '$results'" bash -c '! RESULTS=$1 bash -e -c "$2"' _ "$results" "$gate"
+done
 
 [[ $failures -eq 0 ]] || die "$failures release test(s) failed"
 echo "release tests: ok"

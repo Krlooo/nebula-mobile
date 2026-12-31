@@ -18,9 +18,14 @@ build_tools() {
 # Prints the version in VERSION; same rule as app/build.gradle.kts.
 read_version() {
   local v
-  v=$(tr -d '[:space:]' <"$ROOT/VERSION")
+  v=$(<"$ROOT/VERSION")
+  v=${v#"${v%%[![:space:]]*}"} # trim the ends only
+  v=${v%"${v##*[![:space:]]}"}
   [[ $v =~ ^(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})$ ]] ||
     die "VERSION must be X.Y.Z with minor and patch below 1000"
+  local code
+  code=$(version_code "$v")
+  ((code >= 1 && code <= 2100000000)) || die "VERSION $v gives an invalid versionCode $code"
   printf '%s' "$v"
 }
 

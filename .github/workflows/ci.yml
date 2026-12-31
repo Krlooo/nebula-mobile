@@ -68,6 +68,7 @@ jobs:
           RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
           echo "$RESULTS"
+          [ -n "$RESULTS" ] || exit 1
           for result in $RESULTS; do
             [ "$result" = success ] || exit 1
           done

@@ -2,4 +2,10 @@
 <resources>
     <string name="app_name">Nebula</string>
     <string name="home_title">Transferencias</string>
+    <string name="test_mode">Modo de prueba</string>
+    <string name="channel_transfers">Envíos</string>
+    <string name="notification_title">Enviando a 1fichier</string>
+    <string name="notification_percent">%1$d %%</string>
+    <string name="notification_public">Envío en curso</string>
+    <string name="action_stop">Detener</string>
 </resources>

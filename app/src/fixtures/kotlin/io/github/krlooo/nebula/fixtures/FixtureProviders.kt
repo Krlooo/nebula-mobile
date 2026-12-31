@@ -16,6 +16,7 @@ import okio.Buffer
 import java.io.Closeable
 import java.net.InetAddress
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.TimeUnit
 import javax.net.SocketFactory
 
 /** One switchable fault of the fixture providers. */
@@ -28,9 +29,10 @@ enum class Fault {
 /**
  * AllDebrid, TorBox and 1fichier on loopback with generated files. Test mode and tests only:
  * this file is not compiled into release builds. Every request is checked; see [violations].
- * Construct it off the main thread: it starts a server.
+ * Construct it off the main thread: it starts a server. [generated] is the test mode library: several files of
+ * different sizes, and no request is kept, since every upload body would stay in memory.
  */
-class FixtureProviders(val fileSize: Int = 3 * 1024 * 1024) : Closeable {
+class FixtureProviders(val fileSize: Int = 3 * 1024 * 1024, private val generated: Boolean = false) : Closeable {
     @Volatile var fault: Fault? = null
 
     /** Lets a test answer a request itself; null falls through to the fixture. */
@@ -65,7 +67,7 @@ class FixtureProviders(val fileSize: Int = 3 * 1024 * 1024) : Closeable {
         val clientTls = HandshakeCertificates.Builder().addTrustedCertificate(certificate.certificate).build()
         trust = TlsTrust(clientTls.sslSocketFactory(), clientTls.trustManager)
         server.useHttps(serverTls.sslSocketFactory())
-        server.bodyLimit = fileSize + 8192L
+        server.bodyLimit = (if (generated) GENERATED_SIZES.max() else fileSize) + 8192L
         server.dispatcher = object : Dispatcher() {
             override fun peek(): MockResponse {
                 val effect = when (fault) {
@@ -88,13 +90,26 @@ class FixtureProviders(val fileSize: Int = 3 * 1024 * 1024) : Closeable {
     override fun close() = server.close()
 
     /** The deterministic bytes of the file with this seed. */
-    fun content(seed: Int, size: Int = fileSize) = ByteArray(size) { (it * 31 + (it ushr 10) + seed).toByte() }
+    fun content(seed: Int, size: Int = sizeOf(seed)) = ByteArray(size) { (it * 31 + (it ushr 10) + seed).toByte() }
+
+    private fun sizeOf(seed: Int) = if (generated) GENERATED_SIZES.getOrElse(seed - FIRST_GENERATED) { GENERATED_SIZES[0] } else fileSize
+
+    private fun named(number: Int, otherwise: String) = if (generated) "Archivo generado $number.bin" else otherwise
+
+    private fun links() = if (!generated) {
+        """{"link":"$SAVED_LINK","filename":"Prueba - vídeo.mkv","size":$fileSize,"date":1,"host":"fixture"}"""
+    } else {
+        GENERATED_SIZES.indices.joinToString(",") {
+            """{"link":"$SAVED_LINK-$it","filename":"${named(it + 1, "")}","size":${GENERATED_SIZES[it]},"date":1,"host":"fixture"}"""
+        }
+    }
 
     private fun url(host: String, path: String) = "https://$host:${server.port}$path"
 
     @Synchronized
     private fun handle(request: RecordedRequest): MockResponse {
-        requests += request
+        // The server queues every request for tests; the app has no use for them.
+        if (generated) server.takeRequest(0, TimeUnit.MILLISECONDS) else requests += request
         val path = request.url.encodedPath
         val host = request.headers["Host"].orEmpty().substringBefore(':')
         if (request.failure != null) return status(400) // aborted body: nothing was received
@@ -115,23 +130,23 @@ class FixtureProviders(val fileSize: Int = 3 * 1024 * 1024) : Closeable {
         if (fault == Fault.AUTH_ERROR) return json("""{"status":"error","error":{"code":"AUTH_BAD_APIKEY"}}""")
         val form = request.body?.utf8().orEmpty()
         val data = when ("${request.method} $path") {
-            "GET /v4/user/links" ->
-                """{"links":[{"link":"$SAVED_LINK","filename":"Prueba - vídeo.mkv","size":$fileSize,"date":1,"host":"fixture"}]}"""
+            "GET /v4/user/links" -> """{"links":[${links()}]}"""
             "POST /v4.1/magnet/status" -> {
                 if (form != "status=ready") return violation("magnet status form")
-                """{"magnets":[{"id":1,"filename":"Prueba carpeta","size":$fileSize,"statusCode":4}]}"""
+                """{"magnets":[{"id":1,"filename":"${if (generated) "Carpeta generada" else "Prueba carpeta"}","size":${sizeOf(2)},"statusCode":4}]}"""
             }
             "POST /v4/magnet/files" -> {
                 if (form != "id%5B%5D=1") return violation("magnet files form")
-                """{"magnets":[{"id":"1","files":[{"n":"sub","e":[{"n":"clip.bin","s":$fileSize,"l":"$MAGNET_LINK"}]}]}]}"""
+                """{"magnets":[{"id":"1","files":[{"n":"sub","e":[{"n":"${named(4, "clip.bin")}","s":${sizeOf(2)},"l":"$MAGNET_LINK"}]}]}]}"""
             }
             "POST /v4/link/unlock" -> {
-                val seed = when (form) {
+                val saved = GENERATED_SIZES.indices.find { generated && form == "link=${encode("$SAVED_LINK-$it")}" }
+                val seed = if (saved != null) FIRST_GENERATED + saved else when (form) {
                     "link=${encode(SAVED_LINK)}" -> 1
                     "link=${encode(MAGNET_LINK)}" -> 2
                     else -> return violation("unlock form")
                 }
-                """{"link":"${url(ALLDEBRID_CDN, "/dl/$seed")}","filename":"Prueba.bin","filesize":$fileSize}"""
+                """{"link":"${url(ALLDEBRID_CDN, "/dl/$seed")}","filename":"Prueba.bin","filesize":${sizeOf(seed)}}"""
             }
             else -> return violation("alldebrid path")
         }
@@ -150,8 +165,8 @@ class FixtureProviders(val fileSize: Int = 3 * 1024 * 1024) : Closeable {
         if (fault == Fault.AUTH_ERROR) return json("""{"success":false,"error":"BAD_TOKEN"}""", 403)
         val data = when (path) {
             "/v1/api/torrents/mylist" ->
-                """[{"id":7,"name":"Prueba torrent","size":$fileSize,"download_finished":true,"download_present":true,
-                "files":[{"id":0,"name":"Prueba torrent/sample.bin","short_name":"sample.bin","size":$fileSize,"infected":false}]}]"""
+                """[{"id":7,"name":"${if (generated) "Torrent generado" else "Prueba torrent"}","size":${sizeOf(3)},"download_finished":true,"download_present":true,
+                "files":[{"id":0,"name":"${named(5, "Prueba torrent/sample.bin")}","short_name":"${named(5, "sample.bin")}","size":${sizeOf(3)},"infected":false}]}]"""
             "/v1/api/webdl/mylist", "/v1/api/usenet/mylist" -> "null"
             "/v1/api/torrents/requestdl" -> {
                 if (query.queryParameter("torrent_id") != "7" || query.queryParameter("file_id") != "0" ||
@@ -208,6 +223,7 @@ class FixtureProviders(val fileSize: Int = 3 * 1024 * 1024) : Closeable {
         }
         completedUploads += id
         uploadSizes[id] = served.size
+        if (generated) served = ByteArray(0)
         return MockResponse.Builder().code(302).addHeader("Location", "/end.pl?xid=$id")
             .apply { if (fault == Fault.DROP_AFTER_UPLOAD) onResponseStart(SocketEffect.CloseSocket()) }
             .build()
@@ -233,7 +249,7 @@ class FixtureProviders(val fileSize: Int = 3 * 1024 * 1024) : Closeable {
         if (fault == Fault.REDIRECT_OFF_ORIGIN) {
             return MockResponse.Builder().code(302).addHeader("Location", url("other.debrid.it", path)).build()
         }
-        val bytes = content(seed, if (fault == Fault.WRONG_LENGTH) fileSize - 1 else fileSize)
+        val bytes = content(seed, if (fault == Fault.WRONG_LENGTH) sizeOf(seed) - 1 else sizeOf(seed))
         served = bytes
         val response = MockResponse.Builder()
         if (fault == Fault.EXTRA_BYTES) {
@@ -264,6 +280,8 @@ class FixtureProviders(val fileSize: Int = 3 * 1024 * 1024) : Closeable {
         const val FICHIER_KEY = "fixture-1fichier-key"
         const val SAVED_LINK = "https://alldebrid.com/f/saved"
         const val MAGNET_LINK = "https://alldebrid.com/f/magnet"
+        private const val FIRST_GENERATED = 11
+        private val GENERATED_SIZES = listOf(8, 16, 32).map { it * 1024 * 1024 }
         private const val NODE = "up1.1fichier.com"
         private const val ALLDEBRID_CDN = "dl.debrid.it"
         private const val TORBOX_CDN = "cdn.torbox.example"

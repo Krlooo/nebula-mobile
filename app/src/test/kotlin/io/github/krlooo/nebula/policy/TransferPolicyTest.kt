@@ -39,6 +39,9 @@ class TransferPolicyTest {
         // VPN showing both transports.
         assertEquals(CELLULAR, kind(wifi = true, cellular = true))
         assertEquals(ROAMING, kind(wifi = true, cellular = true, notRoaming = false))
+        // Passpoint Wi-Fi can roam too.
+        assertEquals(ROAMING, kind(wifi = true, notRoaming = false))
+        assertEquals(ROAMING, kind(wifi = true, notRoaming = false, notMetered = false))
         // VPN or ethernet without a visible Wi-Fi or cellular transport.
         assertEquals(UNKNOWN, kind())
         assertEquals(UNKNOWN, kind(wifi = true, validated = false))

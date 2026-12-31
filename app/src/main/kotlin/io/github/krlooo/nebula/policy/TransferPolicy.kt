@@ -22,6 +22,8 @@ fun networkKindOf(
 ): NetworkKind = when {
     !validated || captivePortal -> NetworkKind.UNKNOWN
     cellular -> if (notRoaming) NetworkKind.CELLULAR else NetworkKind.ROAMING
+    // Passpoint Wi-Fi can roam too.
+    wifi && !notRoaming -> NetworkKind.ROAMING
     wifi -> if (notMetered) NetworkKind.UNMETERED_WIFI else NetworkKind.METERED_WIFI
     else -> NetworkKind.UNKNOWN
 }

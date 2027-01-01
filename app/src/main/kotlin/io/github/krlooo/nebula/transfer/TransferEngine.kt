@@ -179,10 +179,11 @@ class TransferEngine(
         writeHold()
     }
 
-    /** [stop] for the main thread: recorded when this returns, written to the database on [scope]. */
-    fun stopSoon() {
+    /** [stop] for the main thread: recorded when this returns, written to the database on [scope] by the job's end. */
+    fun stopSoon(): kotlinx.coroutines.Job {
         synchronized(lock) { recordStop() }
-        scope.launch(start = CoroutineStart.ATOMIC) { synchronized(lock) { writeHold() } }
+        // A write that fails stays due: whatever could start a job tries it again.
+        return scope.launch(start = CoroutineStart.ATOMIC) { runCatching { synchronized(lock) { writeHold() } } }
     }
 
     /** The system takes the time to run away: pauses what is in flight, even with the app visible. */
@@ -200,8 +201,8 @@ class TransferEngine(
 
     private fun writeHold() {
         if (!holdDue) return
-        holdDue = false
         store.hold(true)
+        holdDue = false
         publish()
     }
 

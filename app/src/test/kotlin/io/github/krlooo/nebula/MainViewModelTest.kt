@@ -1,5 +1,15 @@
 package io.github.krlooo.nebula
 
+import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.CoroutineDispatcher
+import io.github.krlooo.nebula.policy.NetworkSnapshot
+import io.github.krlooo.nebula.policy.DeviceSnapshot
+import io.github.krlooo.nebula.transfer.TransferEngine
+import io.github.krlooo.nebula.transfer.Environment
+import io.github.krlooo.nebula.data.JobStore
 import io.github.krlooo.nebula.provider.SourceRef
 import io.github.krlooo.nebula.provider.LibraryFile
 import android.app.Notification
@@ -41,13 +51,15 @@ class MainViewModelTest {
     private val app = RuntimeEnvironment.getApplication() as NebulaApp
     private val key = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
     private var keystoreBroken = false
-    private val graph = AppGraph(app) { if (keystoreBroken) throw java.security.ProviderException() else key }.also { app.graph = it }
+    private val dispatcher = Held()
+    private val graph = AppGraph(app, dispatcher) { if (keystoreBroken) throw java.security.ProviderException() else key }.also { app.graph = it }
     private val model = MainViewModel(graph)
     private val state get() = model.state.value
     private val session = graph.session
 
     @After
     fun tearDown() {
+        dispatcher.release()
         model.leaveTestMode()
         Device.until("left test mode") { state.mode != Mode.TEST }
     }
@@ -382,6 +394,80 @@ class MainViewModelTest {
         assertEquals(1, job().attempt)
     }
 
+    /** A background run with a second job waiting, the database write held, then [stop]. */
+    private fun stoppedWhileTheWriteWaits(stop: (TransferService) -> Unit): TransferService {
+        val service = inBackground()
+        choose()
+        model.waitForWifi()
+        Device.until("queued") { state.jobs.size == 2 }
+        dispatcher.hold()
+        stop(service)
+        // Longer than the idle wait of the service.
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(2))
+        return service
+    }
+
+    private fun assertStillForeground(service: TransferService) {
+        assertFalse(shadowOf(service).isForegroundStopped)
+        assertFalse(shadowOf(service).isStoppedBySelf)
+    }
+
+    /** What a new process would do with the same database when Wi-Fi arrives. */
+    private fun assertTheQueuedJobNeverStartsOnItsOwn() {
+        val test = graph.current.value!!
+        val mode = test.testMode!!
+        val network = MutableStateFlow(NetworkSnapshot(NetworkKind.CELLULAR, 100))
+        val phone = object : Environment {
+            override val network = network
+            override val device = MutableStateFlow(DeviceSnapshot(80, false, false, 0))
+            override fun binding(networkId: Long) = mode.binding
+        }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val engine = TransferEngine(
+            JobStore(app, "test-jobs.db"), test.vault, phone, mode.policy, graph.rate, MutableStateFlow(true), scope, mode.trust,
+        )
+        network.value = NetworkSnapshot(NetworkKind.UNMETERED_WIFI, 101)
+        assertEquals(listOf(JobState.PAUSED, JobState.QUEUED), engine.jobs.value.map { it.state })
+        scope.cancel()
+    }
+
+    private fun assertEndsOnlyAfterTheStopIsStored(stop: (TransferService) -> Unit) {
+        val service = stoppedWhileTheWriteWaits(stop)
+        assertStillForeground(service)
+        // Neither may switching background off end it.
+        session.setBackground(false)
+        Device.idle()
+        assertStillForeground(service)
+        dispatcher.release()
+        Device.until("service end") { shadowOf(service).isStoppedBySelf }
+        assertTrue(shadowOf(service).isForegroundStopped)
+        Device.until("paused") { state.jobs.first().state == JobState.PAUSED }
+        assertTheQueuedJobNeverStartsOnItsOwn()
+    }
+
+    @Test
+    fun theStopActionKeepsTheServiceUntilTheStopIsStored() = assertEndsOnlyAfterTheStopIsStored {
+        it.onStartCommand(Intent(app, TransferService::class.java).setAction(TransferService.ACTION_STOP), 0, 2)
+    }
+
+    @Test
+    fun removingTheTaskKeepsTheServiceUntilTheStopIsStored() =
+        assertEndsOnlyAfterTheStopIsStored { it.onTaskRemoved(null) }
+
+    @Test
+    fun aStartWhileAStopIsBeingStoredKeepsTheNotification() {
+        val service = stoppedWhileTheWriteWaits {
+            it.onStartCommand(Intent(app, TransferService::class.java).setAction(TransferService.ACTION_STOP), 0, 2)
+        }
+        service.onStartCommand(Intent(app, TransferService::class.java).setAction(TransferService.ACTION_RUN), 0, 3)
+        dispatcher.release()
+        Device.until("paused") { state.active == null && state.jobs.first().state == JobState.PAUSED }
+        Device.idle()
+        assertStillForeground(service)
+        // With nothing to do it still ends on its own.
+        Device.until("service end") { shadowOf(service).isStoppedBySelf }
+    }
+
     @Test
     fun theSystemTimeLimitPauses() {
         val service = inBackground()
@@ -479,5 +565,28 @@ class MainViewModelTest {
         model.choose(file("b"))
         Device.until("notice") { state.notice != null }
         assertEquals("b", state.draft!!.file.name)
+    }
+
+    /** Runs on the default dispatcher until told to hold what comes next. */
+    private class Held : CoroutineDispatcher() {
+        private val waiting = mutableListOf<Pair<CoroutineContext, Runnable>>()
+        private var holding = false
+
+        @Synchronized
+        fun hold() {
+            holding = true
+        }
+
+        @Synchronized
+        fun release() {
+            holding = false
+            waiting.forEach { (context, block) -> Dispatchers.Default.dispatch(context, block) }
+            waiting.clear()
+        }
+
+        @Synchronized
+        override fun dispatch(context: CoroutineContext, block: Runnable) {
+            if (holding) waiting += context to block else Dispatchers.Default.dispatch(context, block)
+        }
     }
 }

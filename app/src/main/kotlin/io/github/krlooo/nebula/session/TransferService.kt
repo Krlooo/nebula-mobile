@@ -20,6 +20,7 @@ import io.github.krlooo.nebula.R
 import io.github.krlooo.nebula.transfer.Progress
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
@@ -47,6 +48,10 @@ class TransferService : Service() {
     private var scope: CoroutineScope? = null
     private var posted: Int? = null
     private var lastStart = 0
+    private val main = MainScope()
+
+    /** Set while the user's stop is not yet stored: until then only the system may end the service. */
+    private var ending: Job? = null
     private val blocking = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) = graph.session.checkNotifications()
     }
@@ -78,6 +83,7 @@ class TransferService : Service() {
     }
 
     override fun onDestroy() {
+        main.cancel()
         release()
         graph.session.serviceStopped()
     }
@@ -92,6 +98,12 @@ class TransferService : Service() {
             return refused()
         }
         graph.session.serviceStarted()
+        // A new start outlives a pending end; watching again ends the service if nothing came of it.
+        ending?.let {
+            it.cancel()
+            ending = null
+            release()
+        }
         if (scope == null) watch()
     }
 
@@ -124,17 +136,25 @@ class TransferService : Service() {
             active.map { it == null }.distinctUntilChanged().collectLatest { idle ->
                 if (idle) {
                     delay(IDLE_MILLIS)
-                    end()
+                    endUnlessStopping()
                 }
             }
         }
-        scope.launch { graph.session.background.collect { if (!it) end() } }
+        scope.launch { graph.session.background.collect { if (!it) endUnlessStopping() } }
     }
 
-    /** The user's stop: recorded as such before the session ends, so nothing restarts on its own. */
+    /** The user's stop: stored before the session ends, so a process death cannot lose it. */
     private fun stopTransfers() {
-        graph.current.value?.engine?.stopSoon()
-        end()
+        val stored = graph.current.value?.engine?.stopSoon() ?: return end()
+        ending?.cancel()
+        ending = main.launch {
+            stored.join()
+            end()
+        }
+    }
+
+    private fun endUnlessStopping() {
+        if (ending == null) end()
     }
 
     private fun end() {

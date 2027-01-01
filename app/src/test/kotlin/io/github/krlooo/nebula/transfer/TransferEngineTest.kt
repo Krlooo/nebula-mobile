@@ -852,6 +852,20 @@ class TransferEngineTest {
         assertEquals(0, fixture.requests.size)
     }
 
+    @Test
+    fun aStopThatCouldNotBeWrittenIsNotForgotten() {
+        network.value = net(NetworkKind.CELLULAR)
+        val engine = newEngine(dispatcher = Dispatchers.Unconfined)
+        add(on = engine)
+        store.writableDatabase.execSQL("CREATE TRIGGER broken BEFORE UPDATE OF held ON jobs BEGIN SELECT RAISE(ABORT, 'x'); END")
+        assertTrue(runCatching { engine.stop() }.isFailure)
+        store.writableDatabase.execSQL("DROP TRIGGER broken")
+        network.value = wifi()
+        assertEquals(JobState.QUEUED, job(on = engine).state)
+        assertTrue(store.find("a")!!.held)
+        assertEquals(0, fixture.requests.size)
+    }
+
     private fun wait(id: String) = assertEquals(id, engine.enqueue(id, file(), wait = true))
 
     @Test

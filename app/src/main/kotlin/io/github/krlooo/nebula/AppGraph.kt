@@ -18,6 +18,7 @@ import io.github.krlooo.nebula.session.AndroidEnvironment
 import io.github.krlooo.nebula.session.Session
 import io.github.krlooo.nebula.transfer.Environment
 import io.github.krlooo.nebula.transfer.TransferEngine
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -54,10 +55,11 @@ class Graph internal constructor(
     private val canRun: StateFlow<Boolean>,
     vaultKey: () -> SecretKey,
     val testMode: TestMode?,
+    dispatcher: CoroutineDispatcher,
 ) {
     /** Closed while this is not the current mode, so its engine can start nothing. */
     private val gate = MutableStateFlow(false)
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private var follow: kotlinx.coroutines.Job? = null
 
     val vault = Vault(context.getSharedPreferences(if (testMode == null) "vault" else "test-vault", 0), key = vaultKey)
@@ -99,7 +101,12 @@ class Graph internal constructor(
 }
 
 /** The hand-written graph. Cheap to build; a mode's [Graph] is built on first use, off the main thread. */
-class AppGraph(private val context: Context, private val vaultKey: () -> SecretKey = { androidKeystoreKey() }) {
+class AppGraph(
+    private val context: Context,
+    /** Where the engines work; a test can hold it back. */
+    private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
+    private val vaultKey: () -> SecretKey = { androidKeystoreKey() },
+) {
     private val settings = context.getSharedPreferences("settings", 0)
     val environment = AndroidEnvironment(context)
     val session = Session(context, environment, settings)
@@ -137,7 +144,7 @@ class AppGraph(private val context: Context, private val vaultKey: () -> SecretK
                     val loopback = object : Environment by environment {
                         override fun binding(networkId: Long) = test.binding.takeIf { environment.network.value.networkId == networkId }
                     }
-                    Graph(Mode.TEST, context, loopback, test.policy, rate, session.canRun, vaultKey, test)
+                    Graph(Mode.TEST, context, loopback, test.policy, rate, session.canRun, vaultKey, test, dispatcher)
                 },
             )
         }
@@ -154,7 +161,7 @@ class AppGraph(private val context: Context, private val vaultKey: () -> SecretK
 
     // Kept inside the non-cancellable block: a cancelled caller must not leave a second engine to be built.
     private suspend fun live(): Graph = live ?: withContext(NonCancellable + Dispatchers.IO) {
-        Graph(Mode.LIVE, context, environment, EndpointPolicy(), rate, session.canRun, vaultKey, null).also { live = it }
+        Graph(Mode.LIVE, context, environment, EndpointPolicy(), rate, session.canRun, vaultKey, null, dispatcher).also { live = it }
     }
 
     private fun show(graph: Graph): Graph {

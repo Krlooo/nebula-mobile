@@ -3,7 +3,6 @@ package io.github.krlooo.nebula.ui
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.os.PersistableBundle
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -25,6 +24,7 @@ import io.github.krlooo.nebula.policy.NetworkKind
 import io.github.krlooo.nebula.policy.NetworkSnapshot
 import io.github.krlooo.nebula.policy.RateChoice
 import io.github.krlooo.nebula.policy.TrafficEstimate
+import io.github.krlooo.nebula.transfer.StartResult
 import kotlinx.coroutines.launch
 
 internal class TaskActions(
@@ -131,7 +131,10 @@ internal fun TaskPane(
         if (state.checked == job.id && job.state == JobState.UNCERTAIN && job.reason == Reason.RECEIPT_MISSING) {
             Body(stringResource(R.string.task_checked), live = true)
         }
-        state.notice?.takeIf { it.jobId == job.id }?.result?.text()?.let { Body(stringResource(it), live = true) }
+        state.notice?.takeIf { it.jobId == job.id }?.result?.let { result ->
+            val blocked = (result as? StartResult.Blocked)?.reason?.takeIf { job.state == JobState.UNCERTAIN }
+            (blocked?.uncertainText() ?: result.text())?.let { Body(stringResource(it), live = true) }
+        }
         // Why it cannot start now, or what starting it here costs, next to the buttons that depend on it.
         if (startable && state.active == null) {
             when (val decision = state.decision) {
@@ -172,7 +175,7 @@ internal fun TaskPane(
             }
             JobState.UNCERTAIN -> {
                 Body(stringResource(R.string.task_uncertain), color = MaterialTheme.colorScheme.onSurface)
-                job.reason?.let { Body(stringResource(it.text())) }
+                job.reason?.let { Body(stringResource(it.uncertainText())) }
                 Body(stringResource(R.string.task_uncertain_help))
             }
             JobState.CANCELLED -> Body(stringResource(Reason.USER_CANCEL.text()))
@@ -182,7 +185,8 @@ internal fun TaskPane(
                 val shown = link
                 when {
                     shown != null -> {
-                        SelectionContainer { Body(shown, color = MaterialTheme.colorScheme.onSurface) }
+                        // Not selectable: a selection would copy the private link without the sensitive flag.
+                        Body(shown, color = MaterialTheme.colorScheme.onSurface)
                         Quiet(stringResource(R.string.task_copy)) {
                             val clip = ClipData.newPlainText(null, shown)
                             // ClipDescription.EXTRA_IS_SENSITIVE, by value: it is read from API 33 on.

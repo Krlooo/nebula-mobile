@@ -74,6 +74,7 @@ nothing: waiting jobs then need a tap or one of the first three.
 
 After you stop a transfer, waiting jobs stay until you confirm or start one again.
 A job that starts on its own after Wi-Fi arrives gets no background session, so it pauses if you leave the app.
+If you leave and return while a stopped transfer is still ending, the waiting job does not start on its own.
 
 A paused or failed job starts again from byte 0, only when you ask, and uses the traffic again.
 

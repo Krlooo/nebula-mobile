@@ -96,8 +96,10 @@
     <string name="review_confirm">Confirmar y enviar</string>
     <string name="review_wait">Esperar a la Wi-Fi</string>
     <string name="review_add">Añadir a la cola</string>
-    <string name="review_busy">Ya hay un envío en marcha. Este queda en la cola: empezará solo cuando aquel llegue a 1fichier o falle por su archivo en el origen, o cuando vuelva a haber Wi-Fi sin límite de datos.</string>
-    <string name="review_wait_note">Si esperas, empezará solo con Wi-Fi sin límite de datos y la app abierta. Se detendrá si sales.</string>
+    <string name="review_busy">Ya hay un envío en marcha. Este queda en la cola y empezará solo, con la app abierta o el aviso de Nebula en las notificaciones y cualquier Wi-Fi sin límite de datos, aunque no sea la de ahora: al llegar esa Wi-Fi, o cuando aquel llegue a 1fichier o falle por su archivo en el origen.</string>
+    <string name="review_wait_note">Si esperas, empezará solo con la app abierta y cualquier Wi-Fi sin límite de datos, aunque no sea la de ahora. Se detendrá si sales.</string>
+    <string name="review_battery">Queda poca batería. Si lo añades a la cola, empezará solo cuando se recupere la batería, con la app abierta y cualquier Wi-Fi sin límite de datos, aunque no sea la de ahora.</string>
+    <string name="review_thermal">El móvil está demasiado caliente. Si lo añades a la cola, empezará solo cuando se recupere la temperatura, con la app abierta y cualquier Wi-Fi sin límite de datos, aunque no sea la de ahora.</string>
     <string name="review_connect_fichier">Conectar 1fichier</string>
     <string name="review_fichier_missing">Falta conectar tu cuenta de 1fichier, que es donde se guarda el archivo.</string>
     <string name="live_title">Envíos reales desactivados</string>
@@ -140,7 +142,7 @@
     <string name="state_received">1fichier tiene el archivo</string>
 
     <string name="task_held">No empezará solo. Pulsa Empezar ahora cuando quieras.</string>
-    <string name="task_auto">Empezará solo, con la app abierta y Wi-Fi sin límite de datos: al llegar esa Wi-Fi, al recuperarse la batería o la temperatura, o cuando otro envío llegue a 1fichier o falle por su archivo en el origen. Si empieza solo, se detendrá al salir de la app.</string>
+    <string name="task_auto">Empezará solo, con la app abierta o el aviso de Nebula en las notificaciones y cualquier Wi-Fi sin límite de datos, aunque no sea la de ahora: al llegar esa Wi-Fi, al recuperarse la batería o la temperatura, o cuando otro envío llegue a 1fichier o falle por su archivo en el origen. Sin ese aviso, se detendrá al salir de la app.</string>
     <string name="task_other_active">Hay otro envío en marcha.</string>
     <string name="task_start">Empezar ahora</string>
     <string name="task_restart">Empezar de nuevo</string>
@@ -152,7 +154,7 @@
     <string name="task_progress_state">%1$s de %2$s, %3$d %%</string>
     <string name="task_sent_before">Se detuvo con %1$s de %2$s subidos.</string>
     <string name="task_foreground">Si sales de la app, el envío se detendrá. Tendrás que empezar de nuevo.</string>
-    <string name="task_background">Si lo empezaste tú, sigue aunque salgas de la app. Si empezó solo, se detendrá al salir.</string>
+    <string name="task_background">Si ves el aviso de Nebula en las notificaciones, sigue aunque salgas de la app. Si no, se detendrá al salir.</string>
     <string name="task_limit">Límite de velocidad</string>
     <string name="task_awaiting">Todo el archivo ha salido de tu móvil. Falta que 1fichier confirme que lo tiene.</string>
     <string name="task_stop_help">Detener lo deja en pausa y no empieza nada más solo. Cancelar envío lo quita de la cola.</string>
@@ -162,6 +164,17 @@
     <string name="task_cancel_confirm">Sí, cancelar envío</string>
     <string name="task_cancel_keep">Seguir enviando</string>
     <string name="task_uncertain">No se sabe si el archivo llegó. Compruébalo antes de enviarlo otra vez.</string>
+    <string name="uncertain_network">La red ha fallado o ha cambiado antes de tener el recibo. Puedes volver a comprobarlo.</string>
+    <string name="uncertain_busy">1fichier pide esperar. Puedes volver a comprobarlo dentro de un rato.</string>
+    <string name="uncertain_credential">Falta la clave de 1fichier o no es válida. Conéctala de nuevo en Ajustes para volver a comprobarlo.</string>
+    <string name="uncertain_error">Un error ha impedido tener el recibo. Puedes volver a comprobarlo más tarde.</string>
+    <string name="uncertain_receipt">1fichier no ha dado un recibo válido. Puedes volver a comprobarlo o mirar en tu cuenta.</string>
+    <string name="uncertain_battery">Queda poca batería. Pon el móvil a cargar para volver a comprobarlo.</string>
+    <string name="uncertain_thermal">El móvil está demasiado caliente. Cuando se enfríe podrás volver a comprobarlo.</string>
+    <string name="uncertain_left">Saliste de la app antes de tener el recibo. Puedes volver a comprobarlo.</string>
+    <string name="uncertain_stopped">Lo detuviste antes de tener el recibo. Puedes volver a comprobarlo.</string>
+    <string name="uncertain_process">La app se cerró antes de tener el recibo. Puedes volver a comprobarlo.</string>
+    <string name="uncertain_internal">Algo ha fallado en la app. Puedes volver a comprobarlo.</string>
     <string name="task_uncertain_help">1fichier guarda el recibo unas 2 horas. Comprobarlo usa muy pocos datos y no vuelve a subir el archivo.</string>
     <string name="task_check">Comprobar recibo</string>
     <string name="task_check_data">Usa muy pocos datos móviles</string>
@@ -199,8 +212,8 @@
     <string name="reason_source">El origen no ha podido preparar el archivo. Inténtalo más tarde.</string>
     <string name="reason_mismatch">El origen no ha dado el archivo con el tamaño revisado. Vuelve a elegirlo en la lista.</string>
     <string name="reason_receipt">1fichier no ha dado un recibo válido. Comprueba el recibo o mira en tu cuenta.</string>
-    <string name="reason_battery">Queda poca batería. Pon el móvil a cargar y empieza otra vez.</string>
-    <string name="reason_thermal">El móvil está demasiado caliente. Deja que se enfríe y empieza otra vez.</string>
+    <string name="reason_battery">Queda poca batería. Pon el móvil a cargar.</string>
+    <string name="reason_thermal">El móvil está demasiado caliente. Deja que se enfríe.</string>
     <string name="reason_left">Se detuvo al salir de la app. Déjala abierta o activa el segundo plano.</string>
     <string name="reason_stopped">Lo detuviste tú. Empiézalo cuando quieras.</string>
     <string name="reason_cancelled">Lo cancelaste tú. Si lo quieres, elige el archivo otra vez.</string>

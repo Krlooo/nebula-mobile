@@ -73,6 +73,25 @@ internal fun Reason.text(): Int = when (this) {
     Reason.INTERNAL -> R.string.reason_internal
 }
 
+/** For an uncertain job: only what stopped the check, never a way to send the file again. */
+@StringRes
+internal fun Reason.uncertainText(): Int = when (this) {
+    Reason.NETWORK, Reason.NO_NETWORK, Reason.UNKNOWN_NETWORK, Reason.NETWORK_CHANGED -> R.string.uncertain_network
+    Reason.RATE_LIMITED -> R.string.uncertain_busy
+    Reason.CREDENTIAL_REJECTED -> R.string.uncertain_credential
+    Reason.PROVIDER_ERROR, Reason.BAD_RESPONSE, Reason.RESPONSE_TOO_LARGE, Reason.DESTINATION_REJECTED,
+    Reason.ENDPOINT_REJECTED, Reason.REDIRECT_REJECTED, Reason.UNSUPPORTED_SOURCE, Reason.SOURCE_FAILED,
+    Reason.SOURCE_TIMEOUT, Reason.SIZE_CHANGED, Reason.TRUNCATED, Reason.OVERRUN,
+    -> R.string.uncertain_error
+    Reason.RECEIPT_MISSING, Reason.RECEIPT_INVALID -> R.string.uncertain_receipt
+    Reason.BATTERY_LOW -> R.string.uncertain_battery
+    Reason.THERMAL -> R.string.uncertain_thermal
+    Reason.FOREGROUND_LEFT -> R.string.uncertain_left
+    Reason.USER_STOP, Reason.USER_CANCEL -> R.string.uncertain_stopped
+    Reason.PROCESS_DEATH -> R.string.uncertain_process
+    Reason.INTERNAL -> R.string.uncertain_internal
+}
+
 /** What an action that did not start says. */
 @StringRes
 internal fun StartResult.text(): Int? = when (this) {

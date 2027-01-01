@@ -14,7 +14,7 @@ Read these before you try it.
 - There is no release. You can only build it yourself.
 - The debug build has a test mode ("Modo de prueba"). It uses generated data served inside the phone. Nothing leaves the device.
 - Provider behaviour has never been tested against the live services. See [docs/providers.md](docs/providers.md).
-- Nothing has run on a physical device.
+- The automated checks do not cover a physical device, and no device results are recorded here.
 - Sources are AllDebrid and TorBox. The only destination is 1fichier. Local files are not a source.
 - A transfer that stops starts again from the first byte, and only when you ask.
 - A transfer uses about twice the file size in traffic: the download plus the upload.

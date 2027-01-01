@@ -88,7 +88,16 @@ internal fun ReviewScreen(state: UiState, draft: Draft, back: () -> Unit, action
             !sendable -> Body(stringResource(R.string.review_fichier_missing))
             busy -> Body(stringResource(R.string.review_busy))
             consent != null -> CostNotice(consent.kind, estimate.total)
-            network != null -> Notice(stringResource(R.string.blocked_title), stringResource(Reason.valueOf(network.name).text()))
+            network != null -> Notice(
+                stringResource(R.string.blocked_title),
+                stringResource(
+                    when (network) {
+                        BlockReason.BATTERY_LOW -> R.string.review_battery
+                        BlockReason.THERMAL -> R.string.review_thermal
+                        BlockReason.NO_NETWORK, BlockReason.UNKNOWN_NETWORK -> Reason.valueOf(network.name).text()
+                    },
+                ),
+            )
         }
         state.notice?.takeIf { it.jobId == draft.id }?.result?.text()?.let { Body(stringResource(it), live = true) }
 

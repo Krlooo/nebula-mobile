@@ -21,6 +21,7 @@ import io.github.krlooo.nebula.UiState
 import io.github.krlooo.nebula.data.Job
 import io.github.krlooo.nebula.data.JobState
 import io.github.krlooo.nebula.data.Reason
+import io.github.krlooo.nebula.policy.BlockReason
 import io.github.krlooo.nebula.net.Provider
 import io.github.krlooo.nebula.policy.Decision
 import io.github.krlooo.nebula.policy.NetworkKind
@@ -163,6 +164,7 @@ class ScreensTest {
             Picture("files-cellular", Sample.empty) { Files(Sample.askData) },
             review("review", Sample.review),
             review("review-cellular", Sample.metered),
+            review("review-battery", Sample.review.copy(decision = Decision.Block(BlockReason.BATTERY_LOW))),
             review("review-live", Sample.live),
             task("task-sending", Sample.task(JobState.TRANSFERRING)),
             task("task-uncertain", Sample.task(JobState.UNCERTAIN, Reason.RECEIPT_MISSING)),
@@ -183,6 +185,7 @@ class ScreensTest {
         listOf(
             review("review", Sample.review),
             review("review-cellular", Sample.metered),
+            review("review-battery", Sample.review.copy(decision = Decision.Block(BlockReason.BATTERY_LOW))),
             Picture("files-cellular", Sample.empty) { Files(Sample.askData) },
             task("task-sending", Sample.task(JobState.TRANSFERRING)),
             task("task-uncertain", Sample.task(JobState.UNCERTAIN, Reason.RECEIPT_MISSING)),

@@ -3,6 +3,8 @@ package io.github.krlooo.nebula.ui
 import io.github.krlooo.nebula.policy.RateChoice
 import io.github.krlooo.nebula.data.Job
 import io.github.krlooo.nebula.Mode
+import io.github.krlooo.nebula.Notice
+import io.github.krlooo.nebula.transfer.StartResult
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.runtime.setValue
@@ -93,6 +95,34 @@ class UiRulesTest {
         for (reason in Reason.entries) {
             val text = compose.activity.getString(reason.text())
             assertTrue(reason.name, text.length > 20 && reason.name !in text)
+        }
+    }
+
+    @Test
+    fun anUncertainJobNeverInvitesToSendAgain() {
+        val (state, job) = Sample.task(JobState.UNCERTAIN)
+        var reason by mutableStateOf(Reason.entries.first())
+        pane {
+            val notice = Notice(job.id, StartResult.Blocked(reason))
+            state.copy(notice = notice) to job.copy(reason = reason)
+        }
+        for (next in Reason.entries) {
+            reason = next
+            for (invite in listOf("Empiéz", "empieza", "elige", "vuelve a intentar", "Vuelve a intentar", "vuelve a confirmar")) {
+                compose.onAllNodesWithText(invite, substring = true).assertCountEquals(0)
+            }
+        }
+    }
+
+    @Test
+    fun lowBatteryAndHeatSayThatTheQueuedJobStartsByItself() {
+        var shown by mutableStateOf(Sample.review.copy(decision = Decision.Block(BlockReason.BATTERY_LOW)))
+        compose.setContent { Shot(shown, dark = false) }
+        for ((block, what) in listOf(BlockReason.BATTERY_LOW to "la batería", BlockReason.THERMAL to "la temperatura")) {
+            shown = Sample.review.copy(decision = Decision.Block(block))
+            val text = "empezará solo cuando se recupere $what, con la app abierta y cualquier Wi-Fi sin límite de datos, aunque no sea la de ahora"
+            compose.onNodeWithText(text, substring = true).assertExists()
+            compose.onAllNodesWithText("empieza otra vez", substring = true).assertCountEquals(0)
         }
     }
 

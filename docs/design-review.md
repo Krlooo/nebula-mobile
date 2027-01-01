@@ -93,7 +93,8 @@ WCAG 2 ratios, computed by `UiRulesTest`. Text needs 4.5, bars and control outli
 
 ## Not checked
 
-- No physical device or emulator. Fonts, insets, the keyboard and predictive back were not seen.
+- The automated checks do not cover a physical device or emulator, and no device results are recorded here.
+  That includes fonts, insets, the keyboard and predictive back.
 - No TalkBack or Switch Access run. Focus order and announcements are untested.
 - "Remove animations" relies on the Compose default and was not tried.
 - No tablet, foldable or window resize verification beyond one drawn image.

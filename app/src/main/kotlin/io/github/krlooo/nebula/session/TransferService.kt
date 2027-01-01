@@ -143,7 +143,7 @@ class TransferService : Service() {
         scope.launch { graph.session.background.collect { if (!it) endUnlessStopping() } }
     }
 
-    /** The user's stop: stored before the session ends, so a process death cannot lose it. */
+    /** The user's stop: stored before the session ends, so a process death loses it only if that write failed. */
     private fun stopTransfers() {
         val stored = graph.current.value?.engine?.stopSoon() ?: return end()
         ending?.cancel()

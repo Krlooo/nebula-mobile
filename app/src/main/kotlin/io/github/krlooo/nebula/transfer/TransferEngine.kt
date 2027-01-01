@@ -445,8 +445,8 @@ class TransferEngine(
                 else -> Unit
             }
         } finally {
-            // Any other end also drops what was due before it, except the arrival of the network that ended the run.
-            queueDue = next || (queueDue && (cause == Reason.NETWORK_CHANGED || cause == Reason.NO_NETWORK))
+            // Any other end also drops what was due before it, unless a condition ended the run: it may be fine again by now.
+            queueDue = next || (queueDue && cause in CONDITIONS)
             current = null
             _active.value = null
             publish()
@@ -487,6 +487,7 @@ class TransferEngine(
 
     private companion object {
         val STARTABLE = setOf(JobState.QUEUED, JobState.PAUSED, JobState.FAILED)
+        val CONDITIONS = setOf(Reason.NETWORK_CHANGED, Reason.NO_NETWORK, Reason.BATTERY_LOW, Reason.THERMAL)
         val OWN_SOURCE = setOf(
             Reason.UNSUPPORTED_SOURCE, Reason.SOURCE_FAILED, Reason.SOURCE_TIMEOUT,
             Reason.SIZE_CHANGED, Reason.TRUNCATED, Reason.OVERRUN,

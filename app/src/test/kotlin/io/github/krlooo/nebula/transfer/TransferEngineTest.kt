@@ -814,6 +814,24 @@ class TransferEngineTest {
     }
 
     @Test
+    fun aRecoveryWhileTheRunItStoppedStillEndsStartsTheWaitingJob() {
+        for ((id, low) in listOf("battery" to device.value.copy(batteryPercent = 14), "heat" to device.value.copy(thermalStatus = 3))) {
+            val fine = device.value
+            val gate = holdDns()
+            add(id)
+            add("$id-next")
+            engine.start(id)
+            gate.reached()
+            device.value = low
+            device.value = fine
+            gate.release.countDown()
+            assertEquals(JobState.PAUSED, await(JobState.PAUSED, id).state)
+            assertState(JobState.RECEIVED, null, "$id-next")
+            assertEquals(1, job(id).attempt)
+        }
+    }
+
+    @Test
     fun aStopIsRecordedBeforeTheQueueIsWritten() {
         val gate = holdDns()
         add("a")

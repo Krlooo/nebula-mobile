@@ -1,10 +1,11 @@
 package io.github.krlooo.nebula
 
+import io.github.krlooo.nebula.provider.SourceRef
+import io.github.krlooo.nebula.provider.LibraryFile
 import android.app.Notification
 import android.app.NotificationManager
 import android.content.Intent
 import android.os.PowerManager
-import androidx.lifecycle.SavedStateHandle
 import io.github.krlooo.nebula.data.JobState
 import io.github.krlooo.nebula.data.Reason
 import io.github.krlooo.nebula.fixtures.Fault
@@ -41,8 +42,7 @@ class MainViewModelTest {
     private val key = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
     private var keystoreBroken = false
     private val graph = AppGraph(app) { if (keystoreBroken) throw java.security.ProviderException() else key }.also { app.graph = it }
-    private val saved = SavedStateHandle()
-    private val model = MainViewModel(graph, saved)
+    private val model = MainViewModel(graph)
     private val state get() = model.state.value
     private val session = graph.session
 
@@ -328,14 +328,6 @@ class MainViewModelTest {
     private fun fixtureRequests() = fixture().requests.size
 
     @Test
-    fun savedStateHoldsOnlyTheDraftId() {
-        enter()
-        choose()
-        assertEquals(setOf("draftId"), saved.keys())
-        assertEquals(state.draft!!.id, saved.get<String>("draftId"))
-    }
-
-    @Test
     fun switchingModeEndsTheActiveRunFirst() {
         enter()
         running()
@@ -435,5 +427,57 @@ class MainViewModelTest {
         val service = service(null)
         assertTrue(shadowOf(service).isStoppedBySelf)
         assertNull(shadowOf(service).lastForegroundNotification)
+    }
+
+    @Test
+    fun theSystemTimeLimitPausesEvenWhileTheAppIsVisible() {
+        enter()
+        session.setBackground(true)
+        running()
+        val service = service()
+        Device.idle()
+        // Nested in an unconfined loop, collectors only resume afterwards: a false-then-true pulse is lost.
+        CoroutineScope(Dispatchers.Unconfined).launch { service.onTimeout(1, 1) }
+        await(JobState.PAUSED)
+        assertEquals(Reason.FOREGROUND_LEFT, job().reason)
+    }
+
+    @Test
+    fun aCancelledFirstBuildLeavesOneLiveEngine() {
+        val builds = java.util.concurrent.atomic.AtomicInteger()
+        val counting = object : android.content.ContextWrapper(app) {
+            override fun getSharedPreferences(name: String, mode: Int): android.content.SharedPreferences {
+                if (name == "vault") builds.incrementAndGet()
+                return super.getSharedPreferences(name, mode)
+            }
+        }
+        // The one of setUp is built first, so that only the counted graph is in flight.
+        Device.until("model") { state.mode == Mode.LIVE }
+        val other = AppGraph(counting) { key }
+        val scope = CoroutineScope(Dispatchers.Main)
+        val first = scope.launch { other.ready() }
+        Device.idle()
+        while (builds.get() == 0) Thread.sleep(5)
+        first.cancel()
+        Device.until("cancelled") { first.isCompleted }
+        val second = scope.launch { other.ready() }
+        Device.until("ready") { second.isCompleted }
+        assertEquals(1, builds.get())
+    }
+
+    @Test
+    fun aDraftThatCannotBeQueuedSaysSoAndKeepsANewerOne() {
+        enter()
+        fun file(name: String) = LibraryFile(SourceRef.AllDebrid(name), name, null)
+        model.choose(file("a"))
+        val refused = state.draft!!
+        model.waitForWifi()
+        Device.until("notice") { state.notice != null }
+        assertEquals(Notice(refused.id, StartResult.NotStartable), state.notice)
+        assertEquals(refused, state.draft)
+        model.waitForWifi()
+        model.choose(file("b"))
+        Device.until("notice") { state.notice != null }
+        assertEquals("b", state.draft!!.file.name)
     }
 }

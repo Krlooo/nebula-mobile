@@ -72,8 +72,8 @@
     <string name="files_use_data">Usar datos para ver la lista</string>
 
     <string name="ok">Entendido</string>
-    <string name="key_error_title">No se pudo guardar la clave</string>
-    <string name="key_error_body">El almacén seguro de Android ha fallado y no se ha guardado nada. Vuelve a intentarlo o reinicia el móvil.</string>
+    <string name="key_error_title">No se pudo guardar el cambio</string>
+    <string name="key_error_body">El cambio de la clave no se ha podido guardar en este móvil. Vuelve a intentarlo o reinicia el móvil.</string>
 
     <string name="size_unknown">Tamaño desconocido</string>
     <string name="route_description">De %1$s a 1fichier</string>
@@ -96,7 +96,7 @@
     <string name="review_confirm">Confirmar y enviar</string>
     <string name="review_wait">Esperar a la Wi-Fi</string>
     <string name="review_add">Añadir a la cola</string>
-    <string name="review_busy">Ya hay un envío en marcha. Este queda en la cola y empezará después, solo con Wi-Fi sin límite de datos.</string>
+    <string name="review_busy">Ya hay un envío en marcha. Este queda en la cola: empezará solo cuando aquel llegue a 1fichier o falle por su archivo en el origen, o cuando vuelva a haber Wi-Fi sin límite de datos.</string>
     <string name="review_wait_note">Si esperas, empezará solo con Wi-Fi sin límite de datos y la app abierta. Se detendrá si sales.</string>
     <string name="review_connect_fichier">Conectar 1fichier</string>
     <string name="review_fichier_missing">Falta conectar tu cuenta de 1fichier, que es donde se guarda el archivo.</string>
@@ -140,7 +140,7 @@
     <string name="state_received">1fichier tiene el archivo</string>
 
     <string name="task_held">No empezará solo. Pulsa Empezar ahora cuando quieras.</string>
-    <string name="task_auto">Empezará solo, con la app abierta y Wi-Fi sin límite de datos: al llegar esa Wi-Fi, al recuperarse la batería o la temperatura, o cuando otro envío llegue a 1fichier o falle, salvo que el servicio pida esperar. Si empieza solo, se detendrá al salir de la app.</string>
+    <string name="task_auto">Empezará solo, con la app abierta y Wi-Fi sin límite de datos: al llegar esa Wi-Fi, al recuperarse la batería o la temperatura, o cuando otro envío llegue a 1fichier o falle por su archivo en el origen. Si empieza solo, se detendrá al salir de la app.</string>
     <string name="task_other_active">Hay otro envío en marcha.</string>
     <string name="task_start">Empezar ahora</string>
     <string name="task_restart">Empezar de nuevo</string>
@@ -164,6 +164,8 @@
     <string name="task_uncertain">No se sabe si el archivo llegó. Compruébalo antes de enviarlo otra vez.</string>
     <string name="task_uncertain_help">1fichier guarda el recibo unas 2 horas. Comprobarlo usa muy pocos datos y no vuelve a subir el archivo.</string>
     <string name="task_check">Comprobar recibo</string>
+    <string name="task_check_data">Usa muy pocos datos móviles</string>
+    <string name="task_check_wifi">Usa muy pocos datos de esta Wi-Fi</string>
     <string name="task_checking">Comprobando el recibo</string>
     <string name="task_checked">Comprobado: 1fichier todavía no da el recibo.</string>
     <string name="task_missing">No está en 1fichier</string>

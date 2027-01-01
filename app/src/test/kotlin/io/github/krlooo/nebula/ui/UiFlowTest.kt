@@ -145,6 +145,20 @@ class UiFlowTest {
     }
 
     @Test
+    fun aSearchDoesNotCarryOverToAnotherProvider() {
+        tap("Modo de prueba")
+        await(BANNER)
+        tap("Elegir archivo")
+        tap("AllDebrid")
+        await("Archivo generado 1.bin")
+        compose.onNode(hasSetTextAction()).performTextInput("zzz")
+        await("Ningún nombre coincide con tu búsqueda.")
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        tap("TorBox")
+        await("Torrent generado")
+    }
+
+    @Test
     fun rotationKeepsTheReview() {
         chooseFile()
         compose.activityRule.scenario.recreate()

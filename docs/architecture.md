@@ -39,7 +39,8 @@ A state change applies only when the job is still in an expected previous state.
 When the process starts, an interrupted `TRANSFERRING` job becomes `PAUSED`,
 and an `AWAITING_RECEIPT` job becomes `UNCERTAIN`. Recovery makes no network call.
 
-One job runs at a time.
+One job runs at a time. The next one starts by itself only after a receipt or a failure of the job's own source;
+see [network-and-power.md](network-and-power.md#waiting-jobs).
 
 A transfer and a receipt check run under the same watchers: user stop, network, device, rate and whether
 the app may run. A library listing is cancelled by the view model on a network change or when the app may not run.

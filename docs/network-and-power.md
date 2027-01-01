@@ -12,9 +12,12 @@
 Consent covers one job, on one network, of one kind, for one start. It is not saved.
 The button that gives it states the amount.
 
+The exception is a receipt check. On a metered network the tap on "Comprobar recibo" is the consent: one small
+request, on that network only, with no amount. The screen says beside the button that it uses data.
+
 A transfer or a receipt check is bound to the network where it started. If that network is lost or changes kind,
 or the app may no longer run, its connections close at once. The app does not move to another network.
-A stopped receipt check leaves the job uncertain.
+Stopping or cancelling also ends a receipt check. A stopped check leaves the job uncertain.
 
 A DNS lookup in progress cannot be interrupted. After a stop, the screen says "Deteniendo" until it returns.
 
@@ -63,7 +66,11 @@ while the app is open or a background session runs. That happens:
 - when you choose "Esperar a la Wi-Fi" or add it to the queue;
 - when unmetered Wi-Fi arrives, or you return to the app on it;
 - when the battery or temperature recovers;
-- after another transfer succeeds or fails, unless it failed because a provider limits requests.
+- after another transfer reaches 1fichier, or fails because of its own file at the source (unsupported, not prepared
+  in time or at all, or not the reviewed size).
+
+Any other end of a transfer (a provider or account failure, a missing receipt, a pause, a cancel or a stop) starts
+nothing: waiting jobs then need a tap or one of the first three.
 
 After you stop a transfer, waiting jobs stay until you confirm or start one again.
 A job that starts on its own after Wi-Fi arrives gets no background session, so it pauses if you leave the app.

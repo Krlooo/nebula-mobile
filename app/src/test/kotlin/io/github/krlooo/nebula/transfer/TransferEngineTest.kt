@@ -52,6 +52,12 @@ import kotlin.coroutines.CoroutineContext
 
 private const val SIZE = 2 * 1024 * 1024 + 7
 
+/** How long a test waits for what must happen. Below OkHttp's 60 s, so a timeout never passes for a closed stream. */
+private const val DEADLINE_MILLIS = 45_000L
+
+/** A held request outlives every deadline: a run that ends meanwhile was really stopped. */
+private const val GATE_MILLIS = 120_000L
+
 @RunWith(RobolectricTestRunner::class)
 class TransferEngineTest {
     private val app = RuntimeEnvironment.getApplication()
@@ -126,7 +132,7 @@ class TransferEngineTest {
 
     private fun await(state: JobState, id: String = "a", on: TransferEngine = engine): Job = runBlocking {
         try {
-            withTimeout(15_000) { on.jobs.first { list -> list.any { it.id == id && it.state == state } } }
+            withTimeout(DEADLINE_MILLIS) { on.jobs.first { list -> list.any { it.id == id && it.state == state } } }
         } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
             throw AssertionError("$id never reached $state: ${on.jobs.value}")
         }
@@ -142,13 +148,13 @@ class TransferEngineTest {
     private fun uploading(id: String = "a", consent: CostConsent? = null, on: TransferEngine = engine) {
         rate.value = RateChoice.MIB_1
         assertEquals(StartResult.Started, on.start(id, consent))
-        runBlocking { withTimeout(15_000) { on.active.first { it != null && it.jobId == id && it.bytesUp > 0 } } }
+        runBlocking { withTimeout(DEADLINE_MILLIS) { on.active.first { it != null && it.jobId == id && it.bytesUp > 0 } } }
     }
 
     private class Gate {
         val entered = CountDownLatch(1)
         val release = CountDownLatch(1)
-        fun reached() = assertTrue(entered.await(15, TimeUnit.SECONDS))
+        fun reached() = assertTrue(entered.await(DEADLINE_MILLIS, TimeUnit.MILLISECONDS))
     }
 
     /** Holds the first request for [path] until released. */
@@ -157,7 +163,7 @@ class TransferEngineTest {
         fixture.respond = {
             if (it.url.encodedPath == path && gate.entered.count > 0) {
                 gate.entered.countDown()
-                gate.release.await(20, TimeUnit.SECONDS)
+                gate.release.await(GATE_MILLIS, TimeUnit.MILLISECONDS)
             }
             null
         }
@@ -167,10 +173,9 @@ class TransferEngineTest {
     private fun requests(path: String) = fixture.requests.count { it.url.encodedPath == path }
 
     private fun assertStreamsClosed() {
-        // In order of creation: library API, download, 1fichier API, upload. The API ones may stay pooled.
+        // Library API, download, 1fichier API, upload.
         assertEquals(4, sockets.size)
-        assertTrue("download", sockets[1].isClosed)
-        assertTrue("upload", sockets[3].isClosed)
+        assertTrue(sockets.all { it.isClosed })
         assertTrue(fixture.completedUploads.isEmpty())
     }
 
@@ -253,7 +258,7 @@ class TransferEngineTest {
             assertEquals("$results", 3, results.count { it == StartResult.AlreadyActive })
             engines.forEach { it.stop() }
             canRun.value = false
-            runBlocking { engines.forEach { e -> withTimeout(15_000) { e.active.first { it == null } } } }
+            runBlocking { engines.forEach { e -> withTimeout(DEADLINE_MILLIS) { e.active.first { it == null } } } }
         }
     }
 
@@ -788,7 +793,7 @@ class TransferEngineTest {
         dns = okhttp3.Dns {
             if (gate.entered.count > 0) {
                 gate.entered.countDown()
-                gate.release.await(20, TimeUnit.SECONDS)
+                gate.release.await(GATE_MILLIS, TimeUnit.MILLISECONDS)
             }
             fixture.binding.dns.lookup(it)
         }
@@ -824,6 +829,27 @@ class TransferEngineTest {
         assertTrue(store.find("b")!!.held)
         gate.release.countDown()
         assertState(JobState.PAUSED, Reason.USER_STOP)
+    }
+
+    @Test
+    fun aStopFromTheMainThreadIsRecordedAtOnceAndNothingStartsBeforeItIsWritten() {
+        val held = mutableListOf<Runnable>()
+        val later = object : CoroutineDispatcher() {
+            override fun dispatch(context: CoroutineContext, block: Runnable) {
+                held += block
+            }
+        }
+        network.value = net(NetworkKind.CELLULAR)
+        val engine = newEngine(dispatcher = later)
+        add(on = engine)
+        engine.stopSoon()
+        assertFalse("the database is not written by the caller", store.find("a")!!.held)
+        network.value = wifi()
+        // Last first: the start that the Wi-Fi asked for runs before the write of the stop.
+        while (held.isNotEmpty()) held.removeAt(held.lastIndex).run()
+        assertEquals(JobState.QUEUED, job(on = engine).state)
+        assertTrue(store.find("a")!!.held)
+        assertEquals(0, fixture.requests.size)
     }
 
     private fun wait(id: String) = assertEquals(id, engine.enqueue(id, file(), wait = true))
@@ -885,6 +911,73 @@ class TransferEngineTest {
         assertEquals(1, fixture.requests.size)
     }
 
+    @Test
+    fun aNewWifiPausesTheRunAndStartsTheWaitingJob() {
+        add("a")
+        add("b")
+        val gate = hold("/v4/link/unlock")
+        engine.start("a")
+        gate.reached()
+        network.value = wifi()
+        gate.release.countDown()
+        assertState(JobState.PAUSED, Reason.NETWORK_CHANGED, "a")
+        assertState(JobState.RECEIVED, null, "b")
+        assertEquals(1, job("a").attempt)
+    }
+
+    /** The waiting job was confirmed for unmetered Wi-Fi: no other network may start it. */
+    private fun startsNothingOn(kind: NetworkKind) {
+        add("a")
+        add("b")
+        val gate = hold("/v4/link/unlock")
+        engine.start("a")
+        gate.reached()
+        network.value = net(kind)
+        gate.release.countDown()
+        assertState(JobState.PAUSED, Reason.NETWORK_CHANGED, "a")
+        assertNextStillWaits()
+        assertEquals(1, fixture.requests.size)
+    }
+
+    @Test
+    fun aChangeToCellularStartsNothing() = startsNothingOn(NetworkKind.CELLULAR)
+
+    @Test
+    fun aChangeToRoamingStartsNothing() = startsNothingOn(NetworkKind.ROAMING)
+
+    @Test
+    fun aChangeToMeteredWifiStartsNothing() = startsNothingOn(NetworkKind.METERED_WIFI)
+
+    @Test
+    fun aChangeToAnUnknownNetworkStartsNothing() = startsNothingOn(NetworkKind.UNKNOWN)
+
+    /** A run that never uploaded must not make the fixture cut another request of the next one. */
+    @Test
+    fun aFaultOnlyCutsTheUploadItIsMeantFor() {
+        fun paths() = fixture.requests.map { it.url.encodedPath }
+        val untilTheUpload = listOf("/v4/link/unlock", "/dl/1", "/v1/upload/get_upload_server.cgi")
+        add("a")
+        add("b")
+        val gate = hold("/v1/upload/get_upload_server.cgi")
+        engine.start("a")
+        gate.reached()
+        // The source is opened before the upload node is asked for, so a has its download already.
+        assertEquals(untilTheUpload, paths())
+        engine.cancel("a")
+        gate.release.countDown()
+        await(JobState.CANCELLED, "a")
+        runBlocking { withTimeout(DEADLINE_MILLIS) { while (!fixture.uploadExpected) kotlinx.coroutines.delay(5) } }
+        fixture.requests.clear()
+        fixture.fault = Fault.DROP_MID_UPLOAD
+        engine.start("b")
+        assertState(JobState.PAUSED, Reason.NETWORK, "b")
+        // The attempt of b, in order and each once: the fault cut its upload and nothing before it.
+        assertEquals(untilTheUpload, paths().filter { it != "/upload.cgi" })
+        assertTrue("uploads", requests("/upload.cgi") <= 1)
+        assertTrue(fixture.completedUploads.isEmpty())
+        assertEquals(1, job("b").attempt)
+    }
+
     /** Fifty runs disturbed at random moments, the same ones every time. */
     @Test
     fun aFullyArrivedUploadIsNeverSentTwiceOrForgotten() {
@@ -907,7 +1000,7 @@ class TransferEngineTest {
             { canRun.value = false },
             { engine.start(it) },
         )
-        fun idle() = runBlocking { withTimeout(15_000) { engine.active.first { it == null } } }
+        fun idle() = runBlocking { withTimeout(DEADLINE_MILLIS) { engine.active.first { it == null } } }
         repeat(50) { round ->
             val id = "r$round"
             fixture.fault = faults[random.nextInt(faults.size)]
@@ -922,6 +1015,8 @@ class TransferEngineTest {
             device.value = ok
             network.value = wifi()
             idle()
+            // Each upload body is 2 MiB; completedUploads keeps what is asserted.
+            fixture.requests.clear()
         }
         assertEquals(1, most.get())
         val sent = fixture.completedUploads.toList()
@@ -943,4 +1038,49 @@ class TransferEngineTest {
     fun everyFailureAndBlockReasonHasAReason() {
         (Failure.entries.map { it.name } + BlockReason.entries.map { it.name }).forEach { Reason.valueOf(it) }
     }
+
+    /** After [a] has ended, job b has not started. */
+    private fun assertNextStillWaits() {
+        // Takes the engine lock, so the end of the run is over.
+        engine.cancel("none")
+        assertNull(engine.active.value)
+        assertState(JobState.QUEUED, null, "b")
+        assertEquals(0, job("b").attempt)
+    }
+
+    @Test
+    fun aRejectedCredentialDoesNotSendTheNextJob() {
+        add("a")
+        add("b")
+        fixture.fault = Fault.AUTH_ERROR
+        engine.start("a")
+        assertState(JobState.FAILED, Reason.CREDENTIAL_REJECTED, "a")
+        assertNextStillWaits()
+    }
+
+    private fun aJobAskedToWaitStaysQueuedAfter(fault: Fault, path: String, state: JobState, reason: Reason) {
+        add("a")
+        val gate = hold(path)
+        fixture.fault = fault
+        engine.start("a")
+        gate.reached()
+        wait("b")
+        gate.release.countDown()
+        assertState(state, reason, "a")
+        assertNextStillWaits()
+    }
+
+    @Test
+    fun aJobAskedToWaitDuringARateLimitedRunStaysQueued() =
+        aJobAskedToWaitStaysQueuedAfter(Fault.RATE_LIMITED, "/v4/link/unlock", JobState.FAILED, Reason.RATE_LIMITED)
+
+    @Test
+    fun anUncertainRunKeepsTheRestWaiting() =
+        aJobAskedToWaitStaysQueuedAfter(Fault.MISSING_RECEIPT, "/end.pl", JobState.UNCERTAIN, Reason.RECEIPT_MISSING)
+
+    @Test
+    fun aUserStopStopsAReceiptCheck() = stoppedDuringCheck(Reason.USER_STOP) { engine.stop() }
+
+    @Test
+    fun aCancelStopsAReceiptCheck() = stoppedDuringCheck(Reason.USER_CANCEL) { engine.cancel("a") }
 }

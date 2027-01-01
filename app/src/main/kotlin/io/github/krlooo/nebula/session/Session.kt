@@ -121,13 +121,6 @@ class Session(
 
     fun serviceRefused() = store(false, BackgroundRefusal.SERVICE_REFUSED)
 
-    /** The system's time limit: whatever runs is paused, even if the app is visible. */
-    fun timedOut() {
-        serviceUp = false
-        _canRun.value = false
-        update()
-    }
-
     private fun store(on: Boolean, refusal: BackgroundRefusal?) {
         prefs.edit { putBoolean(BACKGROUND, on) }
         _background.value = on

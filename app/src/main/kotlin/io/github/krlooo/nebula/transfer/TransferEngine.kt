@@ -102,12 +102,15 @@ class TransferEngine(
     /** Guards every state change and the fields below. */
     private val lock = Any()
     private var current: Run? = null
-    private val checking = mutableSetOf<String>()
+    private val checking = mutableMapOf<String, Run>()
 
     // By identity: a second tap makes a new, equal consent; the same object was already used.
     private val spent: MutableSet<CostConsent> = Collections.newSetFromMap(IdentityHashMap())
     private var lastClear: Long? = null
     private var queueDue = false
+
+    /** A stop that is recorded but not yet in the database. Everything that could start a job writes it first. */
+    private var holdDue = false
 
     private val _jobs = MutableStateFlow(emptyList<Job>())
     val jobs: StateFlow<List<Job>> = _jobs.asStateFlow()
@@ -129,12 +132,13 @@ class TransferEngine(
 
     /**
      * Idempotent on [draftId], which is also the job id. Null if it cannot be sent: live transfers disabled,
-     * not selectable, or a size that is unknown or too large. [wait] asks the queue to start it on its own as
-     * soon as it may; otherwise it takes a [start].
+     * not selectable, or a size that is unknown or too large. [wait] asks the queue to start it now if it may.
+     * A queued job can also start on its own later, with or without it: see [finish] and [onConditions].
      */
     fun enqueue(draftId: String, file: LibraryFile, wait: Boolean = false): String? = synchronized(lock) {
         val size = file.size
         if (liveDisabled || !file.selectable || size == null || TrafficEstimate.of(size) !is TrafficEstimate.Known) return null
+        writeHold()
         if (store.insert(draftId, file.ref, file.name, size)) {
             store.hold(false)
             publish()
@@ -148,6 +152,7 @@ class TransferEngine(
 
     /** A tap. [consent] is good for this start only. */
     fun start(jobId: String, consent: CostConsent? = null): StartResult = synchronized(lock) {
+        writeHold()
         begin(jobId, consent).also {
             if (it == StartResult.Started) {
                 store.hold(false)
@@ -156,8 +161,9 @@ class TransferEngine(
         }
     }
 
-    /** Ends CANCELLED, or UNCERTAIN once the last chunk may have left. */
+    /** Ends CANCELLED, or UNCERTAIN once the last chunk may have left. Also ends a receipt check of the job. */
     fun cancel(jobId: String): Unit = synchronized(lock) {
+        checking[jobId]?.let { halt(it, Reason.USER_CANCEL) }
         val run = current?.takeIf { it.jobId == jobId }
         if (run != null) {
             halt(run, Reason.USER_CANCEL)
@@ -169,7 +175,32 @@ class TransferEngine(
     /** The user ends the session: nothing else starts on its own until the next confirmation. */
     fun stop(): Unit = synchronized(lock) {
         // Recorded first: the database can be slow, and the run must not go on meanwhile.
-        current?.let { halt(it, Reason.USER_STOP) }
+        recordStop()
+        writeHold()
+    }
+
+    /** [stop] for the main thread: recorded when this returns, written to the database on [scope]. */
+    fun stopSoon() {
+        synchronized(lock) { recordStop() }
+        scope.launch(start = CoroutineStart.ATOMIC) { synchronized(lock) { writeHold() } }
+    }
+
+    /** The system takes the time to run away: pauses what is in flight, even with the app visible. */
+    fun pause(): Unit = synchronized(lock) { haltAll(Reason.FOREGROUND_LEFT) }
+
+    private fun haltAll(reason: Reason) {
+        current?.let { halt(it, reason) }
+        checking.values.forEach { halt(it, reason) }
+    }
+
+    private fun recordStop() {
+        haltAll(Reason.USER_STOP)
+        holdDue = true
+    }
+
+    private fun writeHold() {
+        if (!holdDue) return
+        holdDue = false
         store.hold(true)
         publish()
     }
@@ -195,7 +226,7 @@ class TransferEngine(
             client = OneFichierClient(factory(permit.binding), key)
             run = Run(jobId, job.size, permit.network, permit.consent, permit.rate)
             permit.consent?.let(spent::add)
-            checking += jobId
+            checking[jobId] = run
         }
         var receipt: Receipt? = null
         var failure: Reason? = null
@@ -371,7 +402,8 @@ class TransferEngine(
             val now = System.nanoTime()
             if (now - run.published < PROGRESS_NANOS) return
             run.published = now
-            _active.value = Progress(run.jobId, down, up, run.size, run.limiter.bytesPerSecond, run.stop.isCompleted)
+            // Only the bytes: a stop or a new limit recorded meanwhile stays.
+            _active.update { it?.takeIf { p -> p.jobId == run.jobId }?.copy(bytesDown = down, bytesUp = up) ?: it }
         }
     }
 
@@ -385,6 +417,8 @@ class TransferEngine(
     private fun finish(run: Run, result: RelayResult?, crash: Reason?): Unit = synchronized(lock) {
         val cause = run.stopped()
         val id = run.jobId
+        // Only a receipt or a failure of the job's own source lets the next one start by itself.
+        var next = false
         try {
             when (store.find(id)?.state) {
                 JobState.TRANSFERRING -> {
@@ -397,12 +431,11 @@ class TransferEngine(
                         else -> JobState.FAILED
                     }
                     store.move(id, JobState.TRANSFERRING, state, reason, down = run.down, up = run.up)
-                    // A failure is this job's own and the next one gets its turn, except a rate limit: it is the provider's.
-                    if (state == JobState.FAILED && reason != Reason.RATE_LIMITED) queueDue = true
+                    next = state == JobState.FAILED && reason in OWN_SOURCE
                 }
                 JobState.AWAITING_RECEIPT -> if (result is RelayResult.Received) {
                     received(id, JobState.AWAITING_RECEIPT, result.receipt)
-                    queueDue = true
+                    next = true
                 } else {
                     val failure = (result as? RelayResult.Uncertain)?.let { Reason.valueOf(it.failure.name) }
                     val reason = cause ?: failure ?: crash ?: Reason.PROCESS_DEATH
@@ -411,6 +444,8 @@ class TransferEngine(
                 else -> Unit
             }
         } finally {
+            // Any other end also drops what was due before it, except the arrival of the network that ended the run.
+            queueDue = next || (queueDue && (cause == Reason.NETWORK_CHANGED || cause == Reason.NO_NETWORK))
             current = null
             _active.value = null
             publish()
@@ -443,6 +478,7 @@ class TransferEngine(
 
     /** Starts the oldest waiting job that needs no consent, once the queue is due and idle. */
     private fun startNext() {
+        writeHold()
         if (!queueDue || current != null) return
         queueDue = false
         for (id in store.waiting()) if (begin(id, null) == StartResult.Started) break
@@ -450,5 +486,9 @@ class TransferEngine(
 
     private companion object {
         val STARTABLE = setOf(JobState.QUEUED, JobState.PAUSED, JobState.FAILED)
+        val OWN_SOURCE = setOf(
+            Reason.UNSUPPORTED_SOURCE, Reason.SOURCE_FAILED, Reason.SOURCE_TIMEOUT,
+            Reason.SIZE_CHANGED, Reason.TRUNCATED, Reason.OVERRUN,
+        )
     }
 }

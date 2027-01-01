@@ -152,9 +152,10 @@ class AppGraph(private val context: Context, private val vaultKey: () -> SecretK
         }
     }
 
-    private suspend fun live(): Graph = live ?: withContext(Dispatchers.IO) {
-        Graph(Mode.LIVE, context, environment, EndpointPolicy(), rate, session.canRun, vaultKey, null)
-    }.also { live = it }
+    // Kept inside the non-cancellable block: a cancelled caller must not leave a second engine to be built.
+    private suspend fun live(): Graph = live ?: withContext(NonCancellable + Dispatchers.IO) {
+        Graph(Mode.LIVE, context, environment, EndpointPolicy(), rate, session.canRun, vaultKey, null).also { live = it }
+    }
 
     private fun show(graph: Graph): Graph {
         graph.open()

@@ -23,6 +23,7 @@ import io.github.krlooo.nebula.data.Reason
 import io.github.krlooo.nebula.policy.Decision
 import io.github.krlooo.nebula.policy.NetworkKind
 import io.github.krlooo.nebula.policy.NetworkSnapshot
+import io.github.krlooo.nebula.policy.RateChoice
 import io.github.krlooo.nebula.policy.TrafficEstimate
 import kotlinx.coroutines.launch
 
@@ -50,7 +51,8 @@ internal fun TaskPane(
     modifier: Modifier = Modifier,
     back: (() -> Unit)? = null,
 ) {
-    var ask by remember(job.id) { mutableStateOf<Ask?>(null) }
+    // A question does not outlive the state it was asked in.
+    var ask by remember(job.id, job.state) { mutableStateOf<Ask?>(null) }
     var link by remember(job.id) { mutableStateOf<String?>(null) }
     var linkLost by remember(job.id) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -97,6 +99,11 @@ internal fun TaskPane(
                 // Stopping here cannot take the file back, so there is nothing to cancel.
                 JobState.AWAITING_RECEIPT -> Quiet(stringResource(R.string.action_stop), onClick = actions.stop)
                 JobState.UNCERTAIN -> {
+                    when (seen.kind) {
+                        NetworkKind.CELLULAR, NetworkKind.ROAMING -> Body(stringResource(R.string.task_check_data))
+                        NetworkKind.METERED_WIFI -> Body(stringResource(R.string.task_check_wifi))
+                        else -> Unit
+                    }
                     Primary(stringResource(R.string.task_check)) { actions.check(seen) }
                     Quiet(stringResource(R.string.task_missing)) { ask = Ask.MISSING }
                 }
@@ -154,12 +161,9 @@ internal fun TaskPane(
                 if (progress != null) {
                     ProgressLine(stringResource(R.string.task_downloaded, source), progress.bytesDown, progress.size)
                     ProgressLine(stringResource(R.string.task_uploaded), progress.bytesUp, progress.size)
-                    val rate = state.rate.takeIf { it.bytesPerSecond == progress.rateLimit }
-                    Fact(
-                        stringResource(R.string.task_limit),
-                        // A lower cap than the chosen one comes from battery saver or heat.
-                        stringResource(rate?.label() ?: R.string.rate_1),
-                    )
+                    // The run's own limit: battery saver or heat can lower the chosen one.
+                    val rate = RateChoice.entries.first { it.bytesPerSecond == progress.rateLimit }
+                    Fact(stringResource(R.string.task_limit), stringResource(rate.label()))
                 }
                 if (job.state == JobState.TRANSFERRING) {
                     Body(stringResource(if (background) R.string.task_background else R.string.task_foreground))
@@ -202,17 +206,14 @@ internal fun TaskPane(
     val dismiss = { ask = null }
     when (ask) {
         null -> Unit
-        // The run may have ended while the question was open.
-        Ask.CANCEL -> if (job.state == JobState.TRANSFERRING) {
-            Confirm(
-                stringResource(R.string.task_cancel_title),
-                stringResource(R.string.task_cancel_body),
-                stringResource(R.string.task_cancel_confirm),
-                stringResource(R.string.task_cancel_keep),
-                actions.cancel,
-                dismiss,
-            )
-        }
+        Ask.CANCEL -> Confirm(
+            stringResource(R.string.task_cancel_title),
+            stringResource(R.string.task_cancel_body),
+            stringResource(R.string.task_cancel_confirm),
+            stringResource(R.string.task_cancel_keep),
+            actions.cancel,
+            dismiss,
+        )
         Ask.MISSING -> Confirm(
             stringResource(R.string.task_missing_title),
             stringResource(R.string.task_missing_body, bytes(total)),

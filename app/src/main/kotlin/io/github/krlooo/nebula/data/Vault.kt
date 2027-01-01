@@ -1,10 +1,10 @@
 package io.github.krlooo.nebula.data
 
+import android.annotation.SuppressLint
 import android.content.SharedPreferences
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
-import androidx.core.content.edit
 import java.security.GeneralSecurityException
 import java.security.KeyStore
 import java.security.UnrecoverableKeyException
@@ -43,6 +43,7 @@ private fun deleteKey() = KeyStore.getInstance(KEYSTORE).apply { load(null) }.de
  * AES-256-GCM bound to an entry name, so a ciphertext moved to another entry does not open.
  * Provider credentials are stored under [io.github.krlooo.nebula.net.Provider.name].
  */
+@SuppressLint("UseKtx") // Its edit() drops the result of commit().
 class Vault(
     private val prefs: SharedPreferences,
     private val reset: () -> Unit = ::deleteKey,
@@ -66,20 +67,26 @@ class Vault(
         null
     }
 
-    /** Throws if the keystore fails; nothing is stored then. */
+    /** Throws if the keystore fails, with nothing stored, or if the write does not reach the disk. */
     fun put(name: String, value: String) {
         val sealed = try {
-            seal(name, value)
+            try {
+                seal(name, value)
+            } catch (_: UnrecoverableKeyException) {
+                // It can be a passing keystore fault: load it again before giving the key up.
+                seal(name, value)
+            }
         } catch (e: GeneralSecurityException) {
             if (e !is UnrecoverableKeyException && e !is KeyPermanentlyInvalidatedException) throw e
             // The key is lost for good, and with it every old entry: start over, once.
             reset()
             seal(name, value)
         }
-        prefs.edit(commit = true) { putString(name, sealed) }
+        check(prefs.edit().putString(name, sealed).commit())
     }
 
     fun get(name: String): String? = prefs.getString(name, null)?.let { open(name, it) }
 
-    fun remove(name: String) = prefs.edit(commit = true) { remove(name) }
+    /** False if the removal did not reach the disk. */
+    fun remove(name: String): Boolean = prefs.edit().remove(name).commit()
 }

@@ -73,4 +73,36 @@ class VaultTest {
         assertEquals(0, resets)
         assertTrue(prefs.all.isEmpty())
     }
+
+    @Test
+    fun aKeyThatFailsOnceIsKept() {
+        vault.put("old", "secret-value")
+        var calls = 0
+        var resets = 0
+        val flaky = Vault(prefs, reset = { resets++ }) {
+            if (calls++ == 0) throw java.security.UnrecoverableKeyException() else key
+        }
+        flaky.put("a", "new-value")
+        assertEquals(0, resets)
+        assertEquals("new-value", vault.get("a"))
+        assertEquals("secret-value", vault.get("old"))
+    }
+
+    @Test
+    fun aWriteThatDoesNotReachTheDiskIsReported() {
+        val full = object : android.content.SharedPreferences by prefs {
+            override fun edit(): android.content.SharedPreferences.Editor {
+                val real = prefs.edit()
+                return object : android.content.SharedPreferences.Editor by real {
+                    override fun putString(key: String?, value: String?) = also { real.putString(key, value) }
+                    override fun remove(key: String?) = also { real.remove(key) }
+                    override fun commit() = false
+                }
+            }
+        }
+        val failing = Vault(full) { key }
+        org.junit.Assert.assertThrows(IllegalStateException::class.java) { failing.put("a", "secret-value") }
+        val removed: Any = failing.remove("a")
+        assertEquals(false, removed)
+    }
 }

@@ -4,10 +4,8 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.provider.Settings
-import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -45,8 +43,6 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.UUID
-
-private const val DRAFT_ID = "draftId"
 
 /** [path] is the folder stack, empty at the root. While [loading], [page] is null. */
 data class LibraryState(
@@ -89,7 +85,7 @@ data class UiState(
     /** The job whose receipt is being asked for, and the last one that was asked. */
     val checking: String? = null,
     val checked: String? = null,
-    /** The last key could not be stored. */
+    /** The last change of a key could not be stored. */
     val keyError: Boolean = false,
 )
 
@@ -100,7 +96,7 @@ data class UiState(
  * that names it, and a request ends if the network changes or the app may no longer run. Nothing browses on
  * its own.
  */
-class MainViewModel(private val app: AppGraph, private val saved: SavedStateHandle) : ViewModel() {
+class MainViewModel(private val app: AppGraph) : ViewModel() {
     private val _state = MutableStateFlow(UiState(testModeAvailable = app.testModeAvailable))
     val state: StateFlow<UiState> = _state.asStateFlow()
 
@@ -160,7 +156,8 @@ class MainViewModel(private val app: AppGraph, private val saved: SavedStateHand
         if (_state.value.library?.provider == provider) closeLibrary()
         if (_state.value.draft?.provider == provider) discardDraft()
         viewModelScope.launch {
-            withContext(Dispatchers.IO) { graph.vault.remove(provider.name) }
+            val removed = withContext(Dispatchers.IO) { graph.vault.remove(provider.name) }
+            if (!removed) _state.update { it.copy(keyError = true) }
             refreshConnected(graph)
         }
     }
@@ -294,7 +291,6 @@ class MainViewModel(private val app: AppGraph, private val saved: SavedStateHand
     }
 
     private fun setDraft(draft: Draft?) {
-        saved[DRAFT_ID] = draft?.id
         _state.update { it.copy(draft = draft, notice = null) }
     }
 
@@ -303,7 +299,13 @@ class MainViewModel(private val app: AppGraph, private val saved: SavedStateHand
         setDraft(null)
         viewModelScope.launch {
             val id = withContext(Dispatchers.IO) { graph.engine.enqueue(draft.id, draft.file, wait) }
-            if (id == null) setDraft(draft) else then(id)
+            if (id == null) {
+                // Back under review, unless another file was chosen meanwhile.
+                _state.update { if (it.draft == null) it.copy(draft = draft) else it }
+                notice(draft.id, StartResult.NotStartable)
+            } else {
+                then(id)
+            }
         }
     }
 
@@ -380,7 +382,7 @@ class MainViewModel(private val app: AppGraph, private val saved: SavedStateHand
         val Factory: ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 val application = this[ViewModelProvider.AndroidViewModelFactory.APPLICATION_KEY] as NebulaApp
-                MainViewModel(application.graph, createSavedStateHandle())
+                MainViewModel(application.graph)
             }
         }
     }

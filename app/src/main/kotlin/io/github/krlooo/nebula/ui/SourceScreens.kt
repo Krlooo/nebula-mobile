@@ -16,6 +16,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -146,7 +147,8 @@ internal fun FilesScreen(
     onUseData: (NetworkSnapshot) -> Unit,
     wifiPanel: () -> Unit,
 ) {
-    var query by rememberSaveable(library.path.lastOrNull()?.ref?.id) { mutableStateOf("") }
+    // key() and not an input: a restored value ignores inputs.
+    var query by key(library.provider.name, library.path.lastOrNull()?.ref?.id) { rememberSaveable { mutableStateOf("") } }
     val page = library.page
     val folders = page?.folders.orEmpty().filter { it.name.contains(query.trim(), ignoreCase = true) }
     val files = page?.files.orEmpty().filter { it.name.contains(query.trim(), ignoreCase = true) }

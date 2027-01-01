@@ -10,8 +10,8 @@
 
 - Keys, upload details and receipt links are encrypted with AES-256-GCM. The key stays in the Android Keystore.
   An entry that cannot be decrypted is treated as absent. There is no plaintext fallback.
-  If the Keystore fails while saving, nothing is stored. A key that is permanently unusable is replaced once,
-  and everything sealed with it reads as absent.
+  If the Keystore fails while saving, nothing is stored. A key that is permanently unusable (invalidated, or
+  unrecoverable on two loads in a row) is replaced once, and everything sealed with it reads as absent.
 - The queue is an app-private database. File names, sizes and source references are stored in clear in it,
   including AllDebrid file links (the saved links, not the signed download links).
 - The live-transfer gate does not cover browsing: with a real key, listing contacts the provider.

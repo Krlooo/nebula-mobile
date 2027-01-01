@@ -73,7 +73,7 @@ class TransferService : Service() {
     override fun onTaskRemoved(rootIntent: Intent?) = stopTransfers()
 
     override fun onTimeout(startId: Int, fgsType: Int) {
-        graph.session.timedOut()
+        graph.current.value?.engine?.pause()
         end()
     }
 
@@ -133,7 +133,7 @@ class TransferService : Service() {
 
     /** The user's stop: recorded as such before the session ends, so nothing restarts on its own. */
     private fun stopTransfers() {
-        graph.current.value?.engine?.stop()
+        graph.current.value?.engine?.stopSoon()
         end()
     }
 

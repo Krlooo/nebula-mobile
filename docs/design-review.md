@@ -53,7 +53,7 @@ The [ten heuristics of Nielsen Norman Group](https://www.nngroup.com/articles/te
 
 Also open: with 200 % font on a 360x640 window, the cost notice is below the first screenful while both
 buttons are visible. The button states that it uses data and how much.
-A receipt check on a metered network is one tap on "Comprobar recibo", with no notice of its own.
+A receipt check on a metered network is one tap on "Comprobar recibo", with a line beside it that says it uses data.
 
 ## References
 

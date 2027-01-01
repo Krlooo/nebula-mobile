@@ -1,5 +1,13 @@
 package io.github.krlooo.nebula.ui
 
+import io.github.krlooo.nebula.policy.RateChoice
+import io.github.krlooo.nebula.data.Job
+import io.github.krlooo.nebula.Mode
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.test.assertCountEquals
@@ -29,11 +37,11 @@ class UiRulesTest {
 
     @Test
     fun aLiveBuildSaysWhyAndHasNoWayToConfirm() {
-        compose.setContent { Shot(Sample.live, dark = false) }
+        compose.setContent { Shot(Sample.metered.copy(mode = Mode.LIVE, liveDisabled = true, testModeAvailable = false), dark = false) }
         compose.onNodeWithText("Envíos reales desactivados").assertExists()
         compose.onNodeWithText("Volver a los archivos").assertExists()
         for (action in listOf("Confirmar y enviar", "Esperar a la Wi-Fi", "Usar datos solo esta vez")) {
-            compose.onAllNodesWithText(action).assertCountEquals(0)
+            compose.onAllNodesWithText(action, substring = true).assertCountEquals(0)
         }
     }
 
@@ -115,5 +123,53 @@ class UiRulesTest {
                 }
             }
         }
+    }
+
+    private fun pane(state: () -> Pair<UiState, Job>) = compose.setContent {
+        val (ui, job) = state()
+        Shot(ui, dark = false) { TaskPane(ui, job, taskActions, false) }
+    }
+
+    private fun click(text: String) = compose.onNodeWithText(text).performSemanticsAction(SemanticsActions.OnClick)
+
+    @Test
+    fun theLimitShownIsTheOneOfTheRun() {
+        val (state, job) = Sample.task(JobState.TRANSFERRING)
+        pane { state.copy(rate = RateChoice.MIB_5, active = state.active!!.copy(rateLimit = 2L shl 20)) to job }
+        compose.onNodeWithText("2 MiB/s", substring = true).assertExists()
+    }
+
+    private fun aQuestionEndsWithItsState(from: JobState, button: String, question: String) {
+        var shown by mutableStateOf(Sample.task(from))
+        pane { shown }
+        click(button)
+        compose.onNodeWithText(question).assertExists()
+        shown = Sample.task(JobState.AWAITING_RECEIPT)
+        compose.onAllNodesWithText(question).assertCountEquals(0)
+        shown = Sample.task(from)
+        compose.onAllNodesWithText(question).assertCountEquals(0)
+    }
+
+    @Test
+    fun theCancelQuestionEndsWithTheSending() =
+        aQuestionEndsWithItsState(JobState.TRANSFERRING, "Cancelar envío", "¿Cancelar este envío?")
+
+    @Test
+    fun theMissingQuestionEndsWithTheUncertainty() =
+        aQuestionEndsWithItsState(JobState.UNCERTAIN, "No está en 1fichier", "¿Seguro que no está?")
+
+    @Test
+    fun aReceiptCheckSaysItCostsDataOnlyOnAMeteredNetwork() {
+        val (state, job) = Sample.task(JobState.UNCERTAIN, Reason.RECEIPT_MISSING)
+        var shown by mutableStateOf(state)
+        pane { shown to job }
+        fun notices(text: String, count: Int) = compose.onAllNodesWithText(text).assertCountEquals(count)
+        notices("Usa muy pocos datos móviles", 0)
+        for (kind in listOf(NetworkKind.CELLULAR, NetworkKind.ROAMING)) {
+            shown = state.copy(network = NetworkSnapshot(kind, 2))
+            notices("Usa muy pocos datos móviles", 1)
+        }
+        shown = state.copy(network = NetworkSnapshot(NetworkKind.METERED_WIFI, 3))
+        notices("Usa muy pocos datos de esta Wi-Fi", 1)
     }
 }

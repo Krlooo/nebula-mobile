@@ -54,7 +54,8 @@ In file names, the app replaces slashes, control characters and quotes with `_` 
 
 | Topic | What we assume | If it is wrong |
 | --- | --- | --- |
-| Download hosts | AllDebrid links use `debrid.it` or `alldeb.ovh`. TorBox names no hosts, so any public HTTPS host is accepted. | AllDebrid downloads are rejected. |
+| Download hosts (AllDebrid) | Links use `debrid.it` or `alldeb.ovh`. | AllDebrid downloads are rejected. |
+| Download hosts (TorBox) | The documented contract names no host, so any public HTTPS host is accepted. | A link on `http`, a private address, a port other than 443 or a redirect to another host is rejected. |
 | `http` example link | The AllDebrid example shows `http`. The app rejects `http` and does not upgrade it. | AllDebrid downloads are rejected. |
 | `get_upload_server` method | `GET` is accepted, not only `POST`. | Uploads cannot start. |
 | Truncated upload | 1fichier discards an upload whose body ends before `Content-Length`. | A partial file could stay in the account. |

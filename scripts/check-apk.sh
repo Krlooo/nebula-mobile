@@ -50,9 +50,14 @@ grep 'Class descriptor' "$tmp/dex" >"$tmp/classes" || die "no classes found in t
 ! grep -iE "mockwebserver|L${APP_ID//.//}/[^']*fixture" "$tmp/classes" >&2 || die "test fixtures in the APK"
 # Every type declared in the fixtures source set must be absent too, whatever its name.
 if [[ -d $ROOT/app/src/fixtures ]]; then
+  # A type at the start of a line or after { or ;, behind any annotations and modifiers.
+  declaration='(^|[{;])[[:space:]]*((@[A-Za-z0-9_.:]+(\([^)]*\))?|[a-z]+)[[:space:]]+)*(class|object|interface)[[:space:]]+[A-Za-z0-9_]+'
+  found=$(find "$ROOT/app/src/fixtures" -name '*.kt' -exec grep -ohE "$declaration" {} +) && [[ -n $found ]] ||
+    die "no type found in app/src/fixtures, or it cannot be read"
   while IFS= read -r name; do
-    ! grep -E "/$name(;|\\\$)" "$tmp/classes" >&2 || die "fixture class $name in the APK"
-  done < <(find "$ROOT/app/src/fixtures" -name '*.kt' -exec \
-    sed -nE 's/^([a-z]+ )*(class|object|interface) +([A-Za-z0-9_]+).*/\3/p' {} +)
+    name=${name##*[[:space:]]}
+    # Nested types follow a $; only the app's own are matched, as libraries reuse names like Builder.
+    ! grep -E "(/|L${APP_ID//.//}/[^']*\\\$)$name(;|\\\$)" "$tmp/classes" >&2 || die "fixture class $name in the APK"
+  done <<<"$found"
 fi
 echo "check-apk: ok"

@@ -315,6 +315,37 @@ rejects "apk: test-only by resource reference" "APK is test-only" "$scripts/chec
 release_apk "$tmp/private.apk" '<service android:name=".S" android:exported="false"/>' "$main_class"
 succeeds "apk: unexported service" "$scripts/check-apk.sh" "$tmp/private.apk"
 
+# The fixture type check, against a throwaway fixtures source set and names the generic pattern misses.
+pkg=$tmp/java/nebula
+mkdir -p "$pkg"
+printf 'package %s; public class Loopback {}\n' "$APP_ID" >"$pkg/Loopback.java"
+printf 'package %s; public class Holder { public static class Inner {} }\n' "$APP_ID" >"$pkg/Holder.java"
+javac --release 17 -d "$tmp/classes" "$pkg/Loopback.java" "$pkg/Holder.java"
+built=$tmp/classes/${APP_ID//.//}
+release_apk "$tmp/named.apk" "" "$main_class" "$built/Loopback.class"
+release_apk "$tmp/nested.apk" "" "$main_class" --classpath "$tmp/classes" "$built/Holder\$Inner.class"
+fixtures=$repo/app/src/fixtures
+mkdir -p "$fixtures"
+declares() { printf '%b\n' "$1" >"$fixtures/F.kt"; }
+checks() { "$repo/scripts/check-apk.sh" "$1"; }
+for declaration in 'class Loopback' 'internal data class Loopback(val a: Int)' '    private object Loopback' \
+  '@Suppress("unused") class Loopback' '@JvmInline value class Loopback(val a: Int)' 'sealed class S { object Loopback }'; do
+  declares "$declaration"
+  rejects "apk fixtures: finds '$declaration'" "fixture class Loopback" checks "$tmp/named.apk"
+done
+declares 'object Outer {\n    class Inner\n}'
+rejects "apk fixtures: nested class" "fixture class Inner" checks "$tmp/nested.apk"
+declares 'class Absent'
+succeeds "apk fixtures: absent type" checks "$tmp/named.apk"
+declares 'fun nothing() = Unit'
+rejects "apk fixtures: no type found" "no type found" checks "$tmp/ok.apk"
+rm "$fixtures/F.kt"
+rejects "apk fixtures: empty directory" "no type found" checks "$tmp/ok.apk"
+declares 'class Absent'
+ln -s missing "$fixtures/Broken.kt"
+rejects "apk fixtures: unreadable source" "no type found" checks "$tmp/ok.apk"
+rm -r "$fixtures"
+
 # --- check.sh lint-repo, with stub linters ---
 mkdir -p "$tmp/lint-tools" "$repo/app/src/main" "$repo/.github/workflows" "$repo/gradle/wrapper"
 for tool in actionlint shellcheck; do
@@ -341,6 +372,27 @@ mkdir -p "$repo/.github/actions/a"
 echo '    - uses: actions/checkout@v7' >"$repo/.github/actions/a/action.yml"
 rejects "lint: unpinned action in .github/actions" "not pinned" lint
 rm -r "$repo/.github/actions"
+
+# Split so that this file does not trip the scan itself.
+key_line=$(printf -- '-----BEGIN %s KEY-----' PRIVATE)
+for f in key.txt 'clé.txt' 'a"b.txt' 'a\b.txt'; do
+  echo "$key_line" >"$repo/$f"
+  rejects "lint: private key in $f" "private key in $f" lint
+  rm "$repo/$f"
+done
+echo '*.jks' >"$repo/.gitignore"
+echo x >"$repo/store.jks"
+git -C "$repo" add -f store.jks
+rejects "lint: tracked but ignored file" "tracked files that .gitignore excludes" lint
+git -C "$repo" rm -qf store.jks
+rm "$repo/.gitignore"
+echo 'on: pull_request_target' >"$repo/.github/workflows/other.yml"
+rejects "lint: pull_request_target" "pull_request_target is not allowed" lint
+rm "$repo/.github/workflows/other.yml"
+echo x >>"$repo/gradle/wrapper/gradle-wrapper.jar"
+rejects "lint: wrapper checksum" "gradle-wrapper.jar: FAILED" lint
+cp "$ROOT/gradle/wrapper/gradle-wrapper.jar" "$repo/gradle/wrapper/"
+succeeds "lint: clean again" lint
 
 # The aggregate job's shell, taken from ci.yml.
 gate=$(sed -n '/^  ci:$/,$p' "$ROOT/.github/workflows/ci.yml" | sed -n '/^        run: |$/,$p' | tail -n +2)

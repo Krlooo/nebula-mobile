@@ -11,7 +11,7 @@ lint_tools_tmp=
 trap '[[ -z $lint_tools_tmp ]] || rm -rf "$lint_tools_tmp"' EXIT
 
 lint_repo() {
-  local tools=${LINT_TOOLS_DIR:-} failed=0 files hits f
+  local tools=${LINT_TOOLS_DIR:-} failed=0 hits f
   if [[ -z $tools ]]; then
     lint_tools_tmp=$(mktemp -d)
     tools=$lint_tools_tmp
@@ -24,14 +24,15 @@ lint_repo() {
   "$tools/shellcheck" -x scripts/*.sh || failed=1
 
   # Tracked files, plus new files that are not ignored.
-  files=$(git ls-files --cached --others --exclude-standard)
-  while IFS= read -r f; do
+  # NUL-delimited, because git quotes unusual names in line output.
+  while IFS= read -r -d '' f; do
     [[ -f $f ]] || continue
     if grep -qE -e '-----BEGIN [A-Z ]*PRIVATE KEY-----' -- "$f"; then
       echo "private key in $f" >&2
       failed=1
     fi
-  done <<<"$files"
+  done < <(git ls-files -z --cached --others --exclude-standard)
+  wait $! || die "git ls-files failed"
 
   # .gitignore lists signing material, environment files and builds; a forced add must not pass.
   hits=$(git ls-files --cached --ignored --exclude-standard)

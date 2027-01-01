@@ -1,5 +1,17 @@
 package io.github.krlooo.nebula.provider
 
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.CountDownLatch
+import org.junit.Assert.assertFalse
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Protocol
+import okhttp3.Response
 import io.github.krlooo.nebula.fixtures.Fault
 import io.github.krlooo.nebula.fixtures.FixtureProviders
 import io.github.krlooo.nebula.net.Failure
@@ -274,5 +286,75 @@ class ProviderClientsTest {
         val emoji = uploadFileName("😀".repeat(100))
         assertEquals("😀".repeat(50), emoji)
         assertEquals(200, uploadFileName("a." + "b".repeat(400)).length)
+    }
+
+    @Test
+    fun aReceiptAnswerWithoutAListOfLinksIsNotUnderstood() = runTest {
+        for (body in listOf("{}", """{"links":null}""", """{"status":"KO"}""", "<html></html>")) {
+            reply(body)
+            assertEquals(body, Failure.BAD_RESPONSE, failure { fichier.receipt(target, 5) })
+        }
+    }
+
+    @Test
+    fun aFolderThatCannotBeListedIsNotEmpty() = runTest {
+        for ((magnets, expected) in listOf(
+            "[]" to Failure.BAD_RESPONSE,
+            """[{"id":"2","files":[]}]""" to Failure.BAD_RESPONSE,
+            """[{"id":"1"}]""" to Failure.BAD_RESPONSE,
+            """[{"id":"1","error":{"code":"MAGNET_INVALID_ID"}}]""" to Failure.PROVIDER_ERROR,
+        )) {
+            reply("""{"status":"success","data":{"magnets":$magnets}}""")
+            assertEquals(magnets, expected, failure { allDebrid.browse(FolderRef("1")) })
+        }
+        reply("""{"status":"success","data":{"magnets":[{"id":1,"files":[]}]}}""")
+        assertTrue(allDebrid.browse(FolderRef("1")).files.isEmpty())
+    }
+
+    @Test
+    fun onlyARedirectToThisUploadsReceiptPageIsAccepted() {
+        val call = fichier.uploadCall(target, "f", "x".toRequestBody())
+        assertEquals("https", call.request().url.scheme)
+        assertEquals(target.host, call.request().url.host)
+        assertEquals("/upload.cgi", call.request().url.encodedPath)
+        assertEquals(target.id, call.request().url.queryParameter("id"))
+        fun accepted(location: String?, code: Int = 302) = fichier.accepted(
+            target,
+            Response.Builder().request(call.request()).protocol(Protocol.HTTP_1_1).code(code).message("")
+                .apply { if (location != null) header("Location", location) }.build(),
+        )
+        val port = call.request().url.port
+        assertTrue(accepted("/end.pl?xid=abc123"))
+        assertTrue(accepted("https://up1.1fichier.com:$port/end.pl?xid=abc123"))
+        assertFalse(accepted("/end.pl?xid=abc123", code = 200))
+        assertFalse(accepted(null))
+        assertFalse(accepted("https://up2.1fichier.com:$port/end.pl?xid=abc123"))
+        assertFalse(accepted("/other.pl?xid=abc123"))
+        assertFalse(accepted("/end.pl?xid=other"))
+    }
+
+    @Test
+    fun cancellingABlockedCallIsACancellationAtOnce() {
+        val release = CountDownLatch(1)
+        val asked = CountDownLatch(1)
+        fixture.respond = {
+            asked.countDown()
+            release.await(20, TimeUnit.SECONDS)
+            null
+        }
+        runBlocking {
+            var thrown: Throwable? = null
+            val watched = launch(Dispatchers.Default) {
+                try {
+                    fichier.receipt(target, 5)
+                } catch (e: Throwable) {
+                    thrown = e
+                }
+            }
+            assertTrue(asked.await(5, TimeUnit.SECONDS))
+            withTimeout(5_000) { watched.cancelAndJoin() }
+            assertTrue("$thrown", thrown is CancellationException)
+        }
+        release.countDown()
     }
 }

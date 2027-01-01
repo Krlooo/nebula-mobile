@@ -147,7 +147,6 @@ class RelayTest {
         for (response in listOf(
             MockResponse.Builder().addHeader("Content-Encoding", "gzip").body("x".repeat(9)).build(),
             MockResponse.Builder().chunkedBody("x".repeat(9), 4).build(),
-            MockResponse.Builder().code(404).body("x".repeat(9)).build(),
             MockResponse.Builder().code(206).body("x".repeat(9)).build(),
         )) {
             fixture.respond = { if (it.url.encodedPath.startsWith("/dl/")) response else null }
@@ -256,15 +255,13 @@ class RelayTest {
     ) = runBlocking {
         val started = CompletableDeferred<Unit>()
         val job = async(Dispatchers.Default) { blocked(started) }
-        withTimeout(5_000) {
-            started.await()
-            job.cancelAndJoin()
-        }
+        // Getting there may be slow; the cancel itself must not be.
+        withTimeout(45_000) { started.await() }
+        withTimeout(5_000) { job.cancelAndJoin() }
         assertTrue(job.isCancelled)
-        // In order of creation: library API, download, 1fichier API, upload. The API ones may stay pooled.
+        // Library API, download, 1fichier API, upload.
         assertEquals(4, sockets.size)
-        assertTrue("download", sockets[1].isClosed)
-        assertTrue("upload", sockets[3].isClosed)
+        assertTrue(sockets.all { it.isClosed })
         assertTrue(fixture.completedUploads.isEmpty())
     }
 
@@ -372,5 +369,51 @@ class RelayTest {
         limiter.bytesPerSecond = null
         limiter.acquire(1_000_000)
         assertEquals(1_000_000_000L, now)
+    }
+
+    @Test
+    fun anExpiredRefusedOrBrokenLinkIsASourceFailure() = runBlocking {
+        for (code in listOf(401, 403, 404, 410, 500, 502)) {
+            fixture.respond = { if (it.url.encodedPath.startsWith("/dl/")) MockResponse.Builder().code(code).build() else null }
+            assertEquals("$code", RelayResult.Failed(Failure.SOURCE_FAILED), run(size = 9))
+        }
+        assertEquals(0, uploads())
+    }
+
+    @Test
+    fun theLimiterDoesNotOverflowAfterALongGap() {
+        var now = 0L
+        val limiter = RateLimiter(10L shl 20, { now }, { throw AssertionError("waited") })
+        now = 3_600_000_000_000
+        limiter.acquire(CHUNK_BYTES)
+    }
+
+    @Test
+    fun cancellingAfterTheLastChunkThrowsAndKeepsTheMark() {
+        for (path in listOf("/upload.cgi", "/end.pl")) {
+            val release = java.util.concurrent.CountDownLatch(1)
+            val asked = CompletableDeferred<Unit>()
+            fixture.respond = {
+                if (it.url.encodedPath == path) {
+                    asked.complete(Unit)
+                    release.await(20, java.util.concurrent.TimeUnit.SECONDS)
+                }
+                null
+            }
+            listener.events.clear()
+            runBlocking {
+                var returned = false
+                val job = launch(Dispatchers.Default) {
+                    run()
+                    returned = true
+                }
+                withTimeout(45_000) { asked.await() }
+                withTimeout(5_000) { job.cancelAndJoin() }
+                assertTrue(job.isCancelled)
+                assertFalse("$path returned a result", returned)
+            }
+            release.countDown()
+            assertTrue(path, listener.events.any { it.startsWith("lastChunk") })
+        }
     }
 }

@@ -4,6 +4,7 @@ import io.github.krlooo.nebula.net.Failure
 import io.github.krlooo.nebula.net.HttpClientFactory
 import io.github.krlooo.nebula.net.Provider
 import io.github.krlooo.nebula.net.TransferException
+import kotlinx.serialization.json.JsonArray
 import okhttp3.Call
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -67,7 +68,7 @@ class OneFichierClient(factory: HttpClientFactory, apiKey: String) {
         val request = Request.Builder().url(url.newBuilder().addQueryParameter("xid", target.id).build()).header("JSON", "1").build()
         val reply = client.fetch(request, REPLY_CAP)
         if (!reply.successful) throw TransferException(Failure.PROVIDER_ERROR)
-        val links = reply.json["links"].items
+        val links = reply.json["links"] as? JsonArray ?: badResponse()
         if (links.isEmpty()) throw TransferException(Failure.RECEIPT_MISSING)
         val only = links.singleOrNull()
         val download = only["download"].text

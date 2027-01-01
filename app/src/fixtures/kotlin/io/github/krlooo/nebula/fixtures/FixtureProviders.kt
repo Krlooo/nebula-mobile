@@ -34,6 +34,11 @@ enum class Fault {
  */
 class FixtureProviders(val fileSize: Int = 3 * 1024 * 1024, private val generated: Boolean = false) : Closeable {
     @Volatile var fault: Fault? = null
+        set(value) {
+            field = value
+            // An upload that never came must not make this fault cut the first request of the next attempt.
+            uploadExpected = false
+        }
 
     /** Lets a test answer a request itself; null falls through to the fixture. */
     @Volatile var respond: ((RecordedRequest) -> MockResponse?)? = null
@@ -48,7 +53,10 @@ class FixtureProviders(val fileSize: Int = 3 * 1024 * 1024, private val generate
     private var targets = 0
     private var receiptQueries = 0
     private var served = ByteArray(0)
-    @Volatile private var uploadExpected = false
+
+    /** True from the answer that names the upload node to its upload: only that request may be cut. */
+    @Volatile var uploadExpected = false
+        private set
 
     private val server = MockWebServer()
     private val certificate = HeldCertificate.Builder()
@@ -108,11 +116,14 @@ class FixtureProviders(val fileSize: Int = 3 * 1024 * 1024, private val generate
 
     @Synchronized
     private fun handle(request: RecordedRequest): MockResponse {
-        // The server queues every request for tests; the app has no use for them.
-        if (generated) server.takeRequest(0, TimeUnit.MILLISECONDS) else requests += request
+        // The server also queues every request, upload bodies included: nobody reads that queue.
+        server.takeRequest(0, TimeUnit.MILLISECONDS)
+        if (!generated) requests += request
         val path = request.url.encodedPath
         val host = request.headers["Host"].orEmpty().substringBefore(':')
-        if (request.failure != null) return status(400) // aborted body: nothing was received
+        // A body cut by a fault or an aborted call: nothing was received.
+        val declared = request.headers["Content-Length"]?.toLongOrNull() ?: 0
+        if (request.failure != null || request.bodySize < declared) return status(400)
         respond?.invoke(request)?.let { return it }
         if (fault == Fault.RATE_LIMITED) return status(429)
         return when (host) {

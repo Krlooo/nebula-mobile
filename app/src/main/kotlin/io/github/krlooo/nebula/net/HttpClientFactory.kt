@@ -1,5 +1,6 @@
 package io.github.krlooo.nebula.net
 
+import okhttp3.ConnectionPool
 import okhttp3.Dns
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
@@ -28,6 +29,8 @@ class HttpClientFactory(private val binding: NetworkBinding, val policy: Endpoin
             // 1fichier documents HTTP/1.1; it also keeps receive windows bounded.
             .protocols(listOf(Protocol.HTTP_1_1))
             .proxy(Proxy.NO_PROXY)
+            // Nothing stays connected once a call ends, so a stopped transfer leaves no socket behind.
+            .connectionPool(ConnectionPool(0, 1, TimeUnit.SECONDS))
             .retryOnConnectionFailure(false)
             .followRedirects(false)
             .followSslRedirects(false)

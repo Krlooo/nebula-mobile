@@ -5,7 +5,9 @@ import io.github.krlooo.nebula.net.HttpClientFactory
 import io.github.krlooo.nebula.net.Provider
 import io.github.krlooo.nebula.net.TransferException
 import kotlinx.coroutines.delay
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 import okhttp3.FormBody
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Request
@@ -86,7 +88,10 @@ class AllDebridClient(factory: HttpClientFactory, apiKey: String) : LibrarySourc
                 }
             }
         }
-        walk(data["magnets"].items.firstOrNull()["files"].items, "", 1)
+        // A folder that cannot be listed is not an empty one.
+        val magnet = data["magnets"].items.firstOrNull { it["id"].text == folder.id } ?: badResponse()
+        if (magnet["error"] is JsonObject) throw TransferException(Failure.PROVIDER_ERROR)
+        walk(magnet["files"] as? JsonArray ?: badResponse(), "", 1)
         return LibraryPage(emptyList(), files, truncated)
     }
 

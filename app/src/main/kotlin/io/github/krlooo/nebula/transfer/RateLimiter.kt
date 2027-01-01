@@ -23,7 +23,7 @@ class RateLimiter(
                 tokens = 0.0
                 return
             }
-            tokens = minOf(tokens + (now - refilled) * rate / 1e9, maxOf(bytes, CHUNK_BYTES).toDouble())
+            tokens = minOf(tokens + (now - refilled).toDouble() * rate / 1e9, maxOf(bytes, CHUNK_BYTES).toDouble())
             refilled = now
             if (tokens >= bytes) {
                 tokens -= bytes

@@ -198,6 +198,8 @@ class Relay(private val factory: HttpClientFactory, private val destination: One
             }
             val length = response.header("Content-Length")?.toLongOrNull()
             val problem = when {
+                // An expired or refused link, or a broken server: a new start asks for a fresh one.
+                response.code in LINK_GONE || response.code >= 500 -> Failure.SOURCE_FAILED
                 response.code != 200 || response.header("Content-Encoding") != null || length == null -> Failure.UNSUPPORTED_SOURCE
                 length != size -> Failure.SIZE_CHANGED
                 else -> return response
@@ -210,3 +212,4 @@ class Relay(private val factory: HttpClientFactory, private val destination: One
 }
 
 private const val MAX_REDIRECTS = 3
+private val LINK_GONE = setOf(401, 403, 404, 410)

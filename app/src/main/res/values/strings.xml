@@ -1,0 +1,237 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Nebula</string>
+    <string name="home_title">Transferencias</string>
+    <string name="test_mode">Modo de prueba</string>
+    <string name="test_banner">MODO DE PRUEBA · datos generados, nada sale del teléfono</string>
+    <string name="test_leave">Salir del modo de prueba</string>
+    <string name="test_use">Usar el modo de prueba</string>
+    <string name="channel_transfers">Envíos</string>
+    <string name="notification_title">Enviando a 1fichier</string>
+    <string name="notification_percent">%1$d %%</string>
+    <string name="notification_public">Envío en curso</string>
+    <string name="action_stop">Detener</string>
+
+    <string name="alldebrid" translatable="false">AllDebrid</string>
+    <string name="torbox" translatable="false">TorBox</string>
+    <string name="onefichier" translatable="false">1fichier</string>
+
+    <string name="back">Volver</string>
+    <string name="cancel">Cancelar</string>
+    <string name="loading">Cargando</string>
+    <string name="settings">Ajustes</string>
+    <string name="pick_file">Elegir archivo</string>
+    <string name="pick_other">Elegir otro archivo</string>
+    <string name="wifi_settings">Elegir Wi-Fi</string>
+
+    <string name="home_empty">Aún no hay envíos. Elige un archivo de AllDebrid o TorBox y envíalo a 1fichier.</string>
+    <string name="home_live_disabled">En esta versión los envíos reales están desactivados.</string>
+    <string name="home_now">Ahora</string>
+    <string name="home_queue">En cola</string>
+    <string name="home_done">Terminados</string>
+    <string name="home_select">Elige un envío para ver el detalle.</string>
+
+    <string name="source_title">Origen</string>
+    <string name="source_from">Desde</string>
+    <string name="source_to">Hacia</string>
+    <string name="connected">Conectado</string>
+    <string name="not_connected">Sin conectar</string>
+
+    <string name="key_title">Conectar %1$s</string>
+    <string name="key_label">Clave API de %1$s</string>
+    <string name="key_storage">La clave se guarda cifrada en este móvil y no entra en copias de seguridad.</string>
+    <string name="key_sent_source">Solo se envía a %1$s.</string>
+    <string name="key_sent_fichier">Solo se envía a 1fichier: a su API y a su servidor de subida.</string>
+    <string name="key_where">Encontrarás tu clave en:</string>
+    <string name="key_url_alldebrid" translatable="false">alldebrid.com/apikeys</string>
+    <string name="key_url_torbox" translatable="false">torbox.app/settings</string>
+    <string name="key_url_onefichier" translatable="false">1fichier.com/console/params.pl</string>
+    <string name="key_save">Guardar clave</string>
+    <string name="key_test">En el modo de prueba se usan claves generadas. No escribas tu clave real.</string>
+    <string name="key_test_use">Usar la clave de prueba</string>
+
+    <string name="files_title">Archivos de %1$s</string>
+    <string name="files_search">Buscar en esta carpeta</string>
+    <string name="files_loading">Cargando la lista</string>
+    <string name="files_empty">Aquí no hay archivos listos.</string>
+    <string name="files_no_match">Ningún nombre coincide con tu búsqueda.</string>
+    <string name="files_truncated">Tu cuenta tiene más elementos de los que se muestran.</string>
+    <plurals name="files_count">
+        <item quantity="one">%1$d elemento</item>
+        <item quantity="other">%1$d elementos</item>
+    </plurals>
+    <string name="files_folder">Carpeta · %1$s</string>
+    <string name="files_infected">Marcado como infectado. No se puede elegir.</string>
+    <string name="files_retry">Volver a cargar</string>
+    <string name="files_change_key">Quitar la clave y escribirla de nuevo</string>
+
+    <string name="files_cost_cellular">Ver la lista usa datos móviles</string>
+    <string name="files_cost_roaming">Ver la lista usa datos en itinerancia</string>
+    <string name="files_cost_metered">Ver la lista usa datos de esta Wi-Fi de uso medido</string>
+    <string name="files_cost_body">No se pide nada a %1$s hasta que lo confirmes. El permiso vale para esta red mientras sigas en la lista, y no sirve para enviar.</string>
+    <string name="files_use_data">Usar datos para ver la lista</string>
+
+    <string name="ok">Entendido</string>
+    <string name="key_error_title">No se pudo guardar el cambio</string>
+    <string name="key_error_body">El cambio de la clave no se ha podido guardar en este móvil. Vuelve a intentarlo o reinicia el móvil.</string>
+
+    <string name="size_unknown">Tamaño desconocido</string>
+    <string name="route_description">De %1$s a 1fichier</string>
+
+    <string name="review_title">Revisa el envío</string>
+    <string name="review_download">Descarga</string>
+    <string name="review_upload">Subida</string>
+    <string name="review_total">Total</string>
+    <string name="about">Unos %1$s</string>
+    <string name="review_network">Red ahora</string>
+    <string name="net_wifi">Wi-Fi sin límite de datos</string>
+    <string name="net_metered">Wi-Fi de uso medido</string>
+    <string name="net_cellular">Datos móviles</string>
+    <string name="net_roaming">Itinerancia</string>
+    <string name="net_unknown">No reconocida</string>
+    <string name="net_none">Sin conexión</string>
+    <string name="review_no_copy">El archivo pasará por tu móvil sin guardar una copia completa.</string>
+    <string name="review_who_title">Qué se envía y a quién</string>
+    <string name="review_who">%1$s recibe tu clave de %1$s y qué archivo pides. 1fichier recibe tu clave de 1fichier, el nombre y el contenido del archivo.</string>
+    <string name="review_confirm">Confirmar y enviar</string>
+    <string name="review_wait">Esperar a la Wi-Fi</string>
+    <string name="review_add">Añadir a la cola</string>
+    <string name="review_busy">Ya hay un envío en marcha. Este queda en la cola y empezará solo, con la app abierta o el aviso de Nebula en las notificaciones y cualquier Wi-Fi sin límite de datos, aunque no sea la de ahora: al llegar esa Wi-Fi, o cuando aquel llegue a 1fichier o falle por su archivo en el origen.</string>
+    <string name="review_wait_note">Si esperas, empezará solo con la app abierta y cualquier Wi-Fi sin límite de datos, aunque no sea la de ahora. Se detendrá si sales.</string>
+    <string name="review_battery">Queda poca batería. Si lo añades a la cola, empezará solo cuando se recupere la batería, con la app abierta y cualquier Wi-Fi sin límite de datos, aunque no sea la de ahora.</string>
+    <string name="review_thermal">El móvil está demasiado caliente. Si lo añades a la cola, empezará solo cuando se recupere la temperatura, con la app abierta y cualquier Wi-Fi sin límite de datos, aunque no sea la de ahora.</string>
+    <string name="review_connect_fichier">Conectar 1fichier</string>
+    <string name="review_fichier_missing">Falta conectar tu cuenta de 1fichier, que es donde se guarda el archivo.</string>
+    <string name="live_title">Envíos reales desactivados</string>
+    <string name="live_body">Esta versión no puede enviar este archivo a 1fichier. Puedes ver tus archivos, y probar el recorrido completo en el modo de prueba.</string>
+    <string name="live_body_release">Esta versión no puede enviar este archivo a 1fichier. Solo puedes ver tus archivos.</string>
+    <string name="live_back">Volver a los archivos</string>
+    <string name="unknown_size_body">1fichier necesita saber el tamaño exacto antes de empezar. Este archivo no lo indica y no se puede enviar.</string>
+    <string name="too_large_title">Archivo demasiado grande</string>
+    <string name="too_large_body">1fichier admite hasta 300 GB por archivo.</string>
+
+    <string name="cost_cellular">Estás usando datos móviles</string>
+    <string name="cost_roaming">Estás en itinerancia</string>
+    <string name="cost_metered">Esta Wi-Fi tiene uso medido</string>
+    <string name="cost_cellular_body">Este envío consumirá unos %1$s de tu tarifa. Si tienes que repetirlo, gastará más.</string>
+    <string name="cost_roaming_body">Este envío consumirá unos %1$s en itinerancia, que puede costar mucho más. Si tienes que repetirlo, gastará más.</string>
+    <string name="cost_metered_body">Este envío consumirá unos %1$s de los datos de esta Wi-Fi. Si tienes que repetirlo, gastará más.</string>
+    <string name="use_data_once">Usar datos solo esta vez (%1$s)</string>
+    <string name="use_wifi_once">Usar esta Wi-Fi solo esta vez (%1$s)</string>
+
+    <string name="background_title">Continuar en segundo plano</string>
+    <string name="background_body">Para envíos que empiezas tú. Android muestra un aviso con el botón Detener y necesita tu permiso para notificaciones.</string>
+    <string name="background_denied">Sigue desactivado porque las notificaciones de Nebula están bloqueadas.</string>
+    <string name="background_refused">Sigue desactivado porque Android no lo ha permitido. Inténtalo otra vez con la app abierta.</string>
+    <string name="notification_settings">Abrir ajustes de notificaciones</string>
+
+    <string name="blocked_title">Ahora no puede empezar</string>
+    <string name="state_waiting">Esperando a la Wi-Fi</string>
+    <string name="state_queued">En cola</string>
+    <string name="state_sending_wifi">Enviando por Wi-Fi</string>
+    <string name="state_sending_metered">Enviando por Wi-Fi de uso medido</string>
+    <string name="state_sending_cellular">Enviando con datos móviles</string>
+    <string name="state_sending_roaming">Enviando en itinerancia</string>
+    <string name="state_sending">Enviando</string>
+    <string name="state_stopping">Deteniendo</string>
+    <string name="state_awaiting">Esperando el recibo</string>
+    <string name="state_uncertain">Falta el recibo de 1fichier</string>
+    <string name="state_paused">En pausa</string>
+    <string name="state_failed">No se ha podido enviar</string>
+    <string name="state_cancelled">Envío cancelado</string>
+    <string name="state_received">1fichier tiene el archivo</string>
+
+    <string name="task_held">No empezará solo. Pulsa Empezar ahora cuando quieras.</string>
+    <string name="task_auto">Empezará solo, con la app abierta o el aviso de Nebula en las notificaciones y cualquier Wi-Fi sin límite de datos, aunque no sea la de ahora: al llegar esa Wi-Fi, al recuperarse la batería o la temperatura, o cuando otro envío llegue a 1fichier o falle por su archivo en el origen. Sin ese aviso, se detendrá al salir de la app.</string>
+    <string name="task_other_active">Hay otro envío en marcha.</string>
+    <string name="task_start">Empezar ahora</string>
+    <string name="task_restart">Empezar de nuevo</string>
+    <string name="task_restart_cost">Se empieza desde cero y vuelve a gastar unos %1$s.</string>
+    <string name="task_downloaded">Descargado de %1$s</string>
+    <string name="task_uploaded">Subido a 1fichier</string>
+    <string name="task_of">%1$s de %2$s</string>
+    <string name="task_percent">%1$d %%</string>
+    <string name="task_progress_state">%1$s de %2$s, %3$d %%</string>
+    <string name="task_sent_before">Se detuvo con %1$s de %2$s subidos.</string>
+    <string name="task_foreground">Si sales de la app, el envío se detendrá. Tendrás que empezar de nuevo.</string>
+    <string name="task_background">Si ves el aviso de Nebula en las notificaciones, sigue aunque salgas de la app. Si no, se detendrá al salir.</string>
+    <string name="task_limit">Límite de velocidad</string>
+    <string name="task_awaiting">Todo el archivo ha salido de tu móvil. Falta que 1fichier confirme que lo tiene.</string>
+    <string name="task_stop_help">Detener lo deja en pausa y no empieza nada más solo. Cancelar envío lo quita de la cola.</string>
+    <string name="task_cancel">Cancelar envío</string>
+    <string name="task_cancel_title">¿Cancelar este envío?</string>
+    <string name="task_cancel_body">Se cortará ahora. Lo que ya has gastado no se recupera.</string>
+    <string name="task_cancel_confirm">Sí, cancelar envío</string>
+    <string name="task_cancel_keep">Seguir enviando</string>
+    <string name="task_uncertain">No se sabe si el archivo llegó. Compruébalo antes de enviarlo otra vez.</string>
+    <string name="uncertain_network">La red ha fallado o ha cambiado antes de tener el recibo. Puedes volver a comprobarlo.</string>
+    <string name="uncertain_busy">1fichier pide esperar. Puedes volver a comprobarlo dentro de un rato.</string>
+    <string name="uncertain_credential">Falta la clave de 1fichier o no es válida. Conéctala de nuevo en Ajustes para volver a comprobarlo.</string>
+    <string name="uncertain_error">Un error ha impedido tener el recibo. Puedes volver a comprobarlo más tarde.</string>
+    <string name="uncertain_receipt">1fichier no ha dado un recibo válido. Puedes volver a comprobarlo o mirar en tu cuenta.</string>
+    <string name="uncertain_battery">Queda poca batería. Pon el móvil a cargar para volver a comprobarlo.</string>
+    <string name="uncertain_thermal">El móvil está demasiado caliente. Cuando se enfríe podrás volver a comprobarlo.</string>
+    <string name="uncertain_left">Saliste de la app antes de tener el recibo. Puedes volver a comprobarlo.</string>
+    <string name="uncertain_stopped">Lo detuviste antes de tener el recibo. Puedes volver a comprobarlo.</string>
+    <string name="uncertain_process">La app se cerró antes de tener el recibo. Puedes volver a comprobarlo.</string>
+    <string name="uncertain_internal">Algo ha fallado en la app. Puedes volver a comprobarlo.</string>
+    <string name="task_uncertain_help">1fichier guarda el recibo unas 2 horas. Comprobarlo usa muy pocos datos y no vuelve a subir el archivo.</string>
+    <string name="task_check">Comprobar recibo</string>
+    <string name="task_check_data">Usa muy pocos datos móviles</string>
+    <string name="task_check_wifi">Usa muy pocos datos de esta Wi-Fi</string>
+    <string name="task_checking">Comprobando el recibo</string>
+    <string name="task_checked">Comprobado: 1fichier todavía no da el recibo.</string>
+    <string name="task_missing">No está en 1fichier</string>
+    <string name="task_missing_title">¿Seguro que no está?</string>
+    <string name="task_missing_body">Hazlo solo si has mirado tu cuenta de 1fichier y el archivo no está. Volverá a la cola, no empezará solo y enviarlo gastará otra vez unos %1$s.</string>
+    <string name="task_missing_confirm">Volver a la cola</string>
+    <string name="task_processing">Puede que 1fichier siga procesando el archivo y tarde en aparecer.</string>
+    <string name="task_nebula">Confirmación de Nebula</string>
+    <string name="task_nebula_none">no solicitada</string>
+    <string name="task_show_receipt">Ver enlace del recibo</string>
+    <string name="task_copy">Copiar enlace</string>
+    <string name="task_receipt_lost">No se pudo guardar el enlace. Búscalo en tu cuenta de 1fichier.</string>
+    <string name="task_remove">Quitar de la lista</string>
+    <string name="task_remove_title">¿Quitar de la lista?</string>
+    <string name="task_remove_body">Se borra de este móvil, con el enlace del recibo. El archivo sigue en 1fichier.</string>
+
+    <string name="notice_active">Ya hay un envío en marcha. Este queda en la cola.</string>
+    <string name="notice_consent">Esta red puede costar dinero. Vuelve a elegir con la red que tienes ahora.</string>
+    <string name="notice_not_startable">Este envío ya no se puede empezar.</string>
+
+    <string name="reason_network">Se ha cortado la conexión. Comprueba la red y vuelve a intentarlo.</string>
+    <string name="reason_no_network">No hay conexión. Conéctate a una Wi-Fi y vuelve a intentarlo.</string>
+    <string name="reason_unknown_network">No se reconoce la red (VPN, cable o portal de acceso). Usa una Wi-Fi normal o datos móviles.</string>
+    <string name="reason_network_changed">La red ha cambiado. Mira la red actual y vuelve a confirmar.</string>
+    <string name="reason_busy">El servicio pide esperar. Inténtalo dentro de un rato.</string>
+    <string name="reason_credential">Falta una clave o no es válida. Quítala en Ajustes y conéctala de nuevo.</string>
+    <string name="reason_provider">El servicio ha respondido con un error o algo que Nebula no entiende. Inténtalo más tarde.</string>
+    <string name="reason_destination">1fichier ha rechazado el archivo. Revisa tu cuenta y su espacio libre, e inténtalo más tarde.</string>
+    <string name="reason_address">El servicio ha dado una dirección que Nebula no considera segura y no la ha usado. Inténtalo más tarde.</string>
+    <string name="reason_unsupported">Nebula no puede descargar este tipo de archivo. Elige otro.</string>
+    <string name="reason_source">El origen no ha podido preparar el archivo. Inténtalo más tarde.</string>
+    <string name="reason_mismatch">El origen no ha dado el archivo con el tamaño revisado. Vuelve a elegirlo en la lista.</string>
+    <string name="reason_receipt">1fichier no ha dado un recibo válido. Comprueba el recibo o mira en tu cuenta.</string>
+    <string name="reason_battery">Queda poca batería. Pon el móvil a cargar.</string>
+    <string name="reason_thermal">El móvil está demasiado caliente. Deja que se enfríe.</string>
+    <string name="reason_left">Se detuvo al salir de la app. Déjala abierta o activa el segundo plano.</string>
+    <string name="reason_stopped">Lo detuviste tú. Empiézalo cuando quieras.</string>
+    <string name="reason_cancelled">Lo cancelaste tú. Si lo quieres, elige el archivo otra vez.</string>
+    <string name="reason_process">La app se cerró durante el envío. Empiézalo cuando quieras.</string>
+    <string name="reason_internal">Algo ha fallado en la app. Vuelve a intentarlo.</string>
+
+    <string name="rate_title">Velocidad máxima</string>
+    <string name="rate_1" translatable="false">1 MiB/s</string>
+    <string name="rate_2" translatable="false">2 MiB/s</string>
+    <string name="rate_5" translatable="false">5 MiB/s</string>
+    <string name="rate_10" translatable="false">10 MiB/s</string>
+    <string name="rate_none">Sin límite</string>
+    <string name="rate_note">Con ahorro de batería o el móvil caliente se baja a 1 MiB/s.</string>
+    <string name="settings_background">Segundo plano</string>
+    <string name="settings_accounts">Cuentas</string>
+    <string name="account_connected">Conectado · Quitar clave</string>
+    <string name="account_disconnected">Sin conectar · Conectar</string>
+    <string name="account_remove">Quitar clave</string>
+    <string name="account_remove_title">¿Quitar la clave de %1$s?</string>
+    <string name="account_remove_body">Se borra de este móvil. Podrás volver a escribirla.</string>
+</resources>
